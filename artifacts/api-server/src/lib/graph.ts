@@ -67,6 +67,37 @@ export interface GraphCalendarView {
   value: GraphEvent[];
 }
 
+export interface GraphPlace {
+  id: string;
+  displayName: string;
+  emailAddress: string;
+  capacity?: number;
+}
+
+/**
+ * Verify that an email address corresponds to a real room in Microsoft Places.
+ * Returns the place details on success, or null if not found / not configured.
+ */
+export async function verifyRoomMailbox(
+  mailboxAddress: string,
+): Promise<GraphPlace | null> {
+  if (!isConfigured()) {
+    logger.warn("M365 not configured — cannot verify mailbox");
+    return null;
+  }
+
+  try {
+    const place = await graphRequest<GraphPlace>(
+      "GET",
+      `/places/${encodeURIComponent(mailboxAddress)}`,
+    );
+    return place;
+  } catch (err) {
+    logger.warn({ err, mailboxAddress }, "Room mailbox not found in Microsoft Places");
+    return null;
+  }
+}
+
 /**
  * Get calendar events for a room mailbox between start and end (UTC ISO strings).
  */

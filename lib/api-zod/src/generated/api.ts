@@ -25,7 +25,7 @@ export const HealthCheckResponse = zod.object({
 export const RegisterUserBody = zod.object({
   "name": zod.string().min(1),
   "email": zod.string().email(),
-  "company": zod.string(),
+  "company": zod.string().optional(),
   "phone": zod.string().nullish()
 })
 

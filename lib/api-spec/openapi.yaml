@@ -570,7 +570,7 @@ components:
 
     UserRegistration:
       type: object
-      required: [name, email, company]
+      required: [name, email]
       properties:
         name:
           type: string

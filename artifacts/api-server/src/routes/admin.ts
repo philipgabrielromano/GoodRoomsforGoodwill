@@ -21,6 +21,7 @@ import {
   ListAdminUsersResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
+import { verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
 
 const router = Router();
 
@@ -84,6 +85,27 @@ router.get("/admin/dashboard", requireAuth, requireAdmin, async (req, res): Prom
   });
 
   res.json(response);
+});
+
+// GET /admin/rooms/verify-mailbox?address= — Verify a room mailbox against MS Places
+router.get("/admin/rooms/verify-mailbox", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const address = typeof req.query.address === "string" ? req.query.address.trim() : "";
+  if (!address) {
+    res.status(400).json({ error: "address query parameter is required" });
+    return;
+  }
+
+  if (!isGraphConfigured()) {
+    res.status(200).json({ verified: null, message: "Microsoft 365 is not configured — cannot verify mailbox" });
+    return;
+  }
+
+  const place = await verifyRoomMailbox(address);
+  if (place) {
+    res.json({ verified: true, displayName: place.displayName, capacity: place.capacity ?? null });
+  } else {
+    res.json({ verified: false, message: "Address not found in Microsoft Places directory" });
+  }
 });
 
 // GET /admin/rooms

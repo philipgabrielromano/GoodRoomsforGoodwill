@@ -78,12 +78,11 @@ export default function Register() {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="company">Company / Organization *</Label>
+                <Label htmlFor="company">Company / Organization <span className="text-muted-foreground text-xs">(optional)</span></Label>
                 <Input 
                   id="company" 
                   value={formData.company}
                   onChange={handleChange}
-                  required
                   placeholder="Acme Corp"
                 />
               </div>

@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
-import { db, bookingsTable, roomsTable, adminContactsTable } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable } from "@workspace/db";
 import {
   CreateBookingBody,
   GetBookingParams,
@@ -10,7 +10,7 @@ import {
   GetBookingResponse,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/auth";
-import { createRoomEvent, deleteRoomEvent, sendNotificationEmail, isGraphConfigured } from "../lib/graph";
+import { createRoomEvent, deleteRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents } from "../lib/graph";
 
 const router = Router();
 
@@ -117,15 +117,20 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
 
   const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, notes } = parsed.data;
 
-  const [room] = await db.select().from(roomsTable).where(
-    and(eq(roomsTable.id, roomId), eq(roomsTable.active, true)),
-  ).limit(1);
+  // Load global settings and room in parallel
+  const [[room], settingsRows] = await Promise.all([
+    db.select().from(roomsTable).where(
+      and(eq(roomsTable.id, roomId), eq(roomsTable.active, true)),
+    ).limit(1),
+    db.select().from(settingsTable).limit(1),
+  ]);
 
   if (!room) {
     res.status(404).json({ error: "Room not found" });
     return;
   }
 
+  const settings = settingsRows[0];
   const start = new Date(startAt);
   const end = new Date(endAt);
 
@@ -134,12 +139,48 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  const durationMs = end.getTime() - start.getTime();
+  const durationMinutes = durationMs / 60000;
+
+  // Enforce global booking window (how far ahead bookings are allowed)
+  if (settings?.bookingWindowDays) {
+    const maxStart = new Date(Date.now() + settings.bookingWindowDays * 24 * 60 * 60 * 1000);
+    if (start > maxStart) {
+      res.status(400).json({
+        error: `Bookings can only be made up to ${settings.bookingWindowDays} days in advance`,
+      });
+      return;
+    }
+  }
+
+  // Enforce minimum booking duration
+  if (settings?.minBookingMinutes && durationMinutes < settings.minBookingMinutes) {
+    res.status(400).json({
+      error: `Minimum booking duration is ${settings.minBookingMinutes} minutes`,
+    });
+    return;
+  }
+
+  // Enforce maximum booking duration
+  if (settings?.maxBookingMinutes && durationMinutes > settings.maxBookingMinutes) {
+    res.status(400).json({
+      error: `Maximum booking duration is ${settings.maxBookingMinutes} minutes`,
+    });
+    return;
+  }
+
   if (seatsNeeded > room.capacity) {
     res.status(400).json({ error: `Room capacity is ${room.capacity} seats` });
     return;
   }
 
-  // Check for conflicts (including buffer time from existing bookings)
+  // Effective buffer: room-specific, falling back to global default
+  const effectiveBufferMinutes =
+    room.bufferMinutes > 0
+      ? room.bufferMinutes
+      : (settings?.defaultBufferMinutes ?? 0);
+
+  // Check for conflicts in local DB (including buffer time)
   const conflictingBookings = await db.select().from(bookingsTable).where(
     and(
       eq(bookingsTable.roomId, roomId),
@@ -147,7 +188,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     ),
   );
 
-  const bufferMs = room.bufferMinutes * 60 * 1000;
+  const bufferMs = effectiveBufferMinutes * 60 * 1000;
 
   for (const existing of conflictingBookings) {
     const existingStart = new Date(existing.startAt);
@@ -168,10 +209,24 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   const graphEnabled = isGraphConfigured();
   const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
 
-  // When Graph IS configured, create the calendar event FIRST.
-  // Only persist the booking if the event succeeds, so the two systems stay in sync.
+  // When Graph IS configured, first check the room's live calendar for conflicts,
+  // then create the event — only persisting to DB if both succeed.
   let preCreatedEventId: string | null = null;
   if (graphEnabled) {
+    // Check for existing calendar events that overlap with the requested slot
+    const calendarEvents = await getRoomCalendarEvents(
+      room.mailboxAddress,
+      start.toISOString(),
+      end.toISOString(),
+    );
+
+    if (calendarEvents.length > 0) {
+      res.status(409).json({
+        error: "This time slot conflicts with an existing event in the room's Microsoft 365 calendar.",
+      });
+      return;
+    }
+
     preCreatedEventId = await createRoomEvent(
       room.mailboxAddress,
       title,
