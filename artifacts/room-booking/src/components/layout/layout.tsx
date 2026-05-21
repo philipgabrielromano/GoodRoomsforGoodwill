@@ -10,7 +10,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const [location, setLocation] = useLocation();
   const { data: branding } = useGetBranding();
 
-  const appName = branding?.appName || "RoomBooking";
+  const appName = branding?.appName || "GoodRooms";
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-background">

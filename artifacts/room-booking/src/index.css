@@ -110,7 +110,7 @@
   --sidebar-accent-foreground: 0 0% 100%;
   --sidebar-ring: 24 95% 53%;
 
-  --app-font-sans: 'Inter', sans-serif;
+  --app-font-sans: 'Lato', sans-serif;
   --app-font-serif: Georgia, serif;
   --app-font-mono: 'Space Mono', Menlo, monospace;
   --radius: 0.25rem; /* Sharp, tight corners for the departure board feel */

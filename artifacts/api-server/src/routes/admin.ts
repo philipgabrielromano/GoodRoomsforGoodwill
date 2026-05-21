@@ -258,7 +258,7 @@ router.get("/admin/branding", async (_req, res): Promise<void> => {
 
   if (!branding) {
     [branding] = await db.insert(brandingTable).values({
-      appName: "Room Booking",
+      appName: "GoodRooms",
       primaryColor: "221 83% 53%",
       accentColor1: "142 71% 45%",
       accentColor2: "38 92% 50%",
