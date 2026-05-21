@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
-import { useListBookings, useCancelBooking, getListBookingsQueryKey, getGetRoomStatsQueryKey } from "@workspace/api-client-react";
+import { useListBookings, useCancelBooking, useCancelBookingSeries, getListBookingsQueryKey, getGetRoomStatsQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, MapPin, Loader2, XCircle } from "lucide-react";
+import { Calendar, Clock, MapPin, Loader2, XCircle, Repeat } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -24,6 +24,7 @@ export default function Bookings() {
   });
 
   const cancelMutation = useCancelBooking();
+  const cancelSeriesMutation = useCancelBookingSeries();
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -41,6 +42,16 @@ export default function Bookings() {
       queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
     } catch (e) {
       toast.error("Failed to cancel booking");
+    }
+  };
+
+  const handleCancelSeries = async (id: number) => {
+    try {
+      await cancelSeriesMutation.mutateAsync({ id });
+      toast.success("Recurring series cancelled", { description: "All future occurrences have been removed." });
+      queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
+    } catch (e) {
+      toast.error("Failed to cancel series");
     }
   };
 
@@ -75,13 +86,25 @@ export default function Bookings() {
                 <CardHeader className="pb-3">
                   <div className="flex justify-between items-start">
                     <div>
-                      <CardTitle>{booking.title}</CardTitle>
+                      <CardTitle className="flex items-center gap-2">
+                        {booking.title}
+                        {booking.recurringGroupId && (
+                          <Repeat className="h-3.5 w-3.5 text-primary shrink-0" aria-label="Part of a recurring series" />
+                        )}
+                      </CardTitle>
                       <CardDescription className="flex items-center gap-1 mt-1">
                         <MapPin className="h-3.5 w-3.5" />
                         {booking.roomName}
                       </CardDescription>
                     </div>
-                    <Badge variant="default" className="bg-primary/10 text-primary hover:bg-primary/20 border-primary/20">Confirmed</Badge>
+                    <div className="flex flex-col items-end gap-1">
+                      <Badge variant="default" className="bg-primary/10 text-primary hover:bg-primary/20 border-primary/20">Confirmed</Badge>
+                      {booking.recurringGroupId && (
+                        <Badge variant="outline" className="text-xs border-primary/30 text-primary/80">
+                          <Repeat className="h-3 w-3 mr-1" /> Recurring
+                        </Badge>
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -99,7 +122,33 @@ export default function Bookings() {
                     </div>
                   </div>
                   
-                  <div className="flex justify-end pt-2 border-t border-border/50">
+                  <div className="flex justify-end gap-2 pt-2 border-t border-border/50">
+                    {booking.recurringGroupId && (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive hover:bg-destructive/10">
+                            <Repeat className="h-4 w-4 mr-2" /> Cancel Series
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Cancel entire series?</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              This will cancel <strong>all future occurrences</strong> of this recurring booking for {booking.roomName}. Past bookings are not affected. This cannot be undone.
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Keep Series</AlertDialogCancel>
+                            <AlertDialogAction 
+                              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              onClick={() => handleCancelSeries(booking.id)}
+                            >
+                              Cancel All Future
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    )}
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive hover:bg-destructive/10">
@@ -110,7 +159,9 @@ export default function Bookings() {
                         <AlertDialogHeader>
                           <AlertDialogTitle>Cancel booking?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Are you sure you want to cancel your reservation for {booking.roomName} on {format(parseISO(booking.startAt), "MMM d")}? This action cannot be undone.
+                            Are you sure you want to cancel your reservation for {booking.roomName} on {format(parseISO(booking.startAt), "MMM d")}?
+                            {booking.recurringGroupId && " Only this occurrence will be cancelled — other bookings in the series remain."}
+                            {" "}This action cannot be undone.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
@@ -144,7 +195,10 @@ export default function Bookings() {
                 <CardHeader className="pb-3">
                   <div className="flex justify-between items-start">
                     <div>
-                      <CardTitle className="text-base">{booking.title}</CardTitle>
+                      <CardTitle className="text-base flex items-center gap-2">
+                        {booking.title}
+                        {booking.recurringGroupId && <Repeat className="h-3.5 w-3.5 text-muted-foreground" />}
+                      </CardTitle>
                       <CardDescription>{booking.roomName}</CardDescription>
                     </div>
                     <Badge variant={booking.status === "cancelled" ? "destructive" : "secondary"}>

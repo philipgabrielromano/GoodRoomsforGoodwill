@@ -1195,6 +1195,76 @@ export const useCancelBooking = <TError = ErrorType<void>,
       return useMutation(getCancelBookingMutationOptions(options));
     }
 
+export const getCancelBookingSeriesUrl = (id: number,) => {
+
+
+
+
+  return `/api/bookings/${id}/series`
+}
+
+/**
+ * @summary Cancel all future bookings in the same recurring series (including this one)
+ */
+export const cancelBookingSeries = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getCancelBookingSeriesUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getCancelBookingSeriesMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelBookingSeries>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelBookingSeries>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['cancelBookingSeries'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelBookingSeries>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  cancelBookingSeries(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelBookingSeriesMutationResult = NonNullable<Awaited<ReturnType<typeof cancelBookingSeries>>>
+
+    export type CancelBookingSeriesMutationError = ErrorType<void>
+
+    /**
+ * @summary Cancel all future bookings in the same recurring series (including this one)
+ */
+export const useCancelBookingSeries = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelBookingSeries>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelBookingSeries>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getCancelBookingSeriesMutationOptions(options));
+    }
+
 export const getGetAdminDashboardUrl = () => {
 
 

@@ -6,9 +6,11 @@ import {
   useGetRoomAvailability, 
   useGetRoomStats,
   useCreateBooking,
+  useListRooms,
   getGetRoomQueryKey,
   getGetRoomAvailabilityQueryKey,
   getGetRoomStatsQueryKey,
+  getListRoomsQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +20,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
@@ -31,6 +34,16 @@ const SETUP_OPTIONS = [
   { value: "hollow-square", label: "Hollow Square" },
   { value: "reception", label: "Reception" },
   { value: "workshop", label: "Workshop" }
+];
+
+const DAYS_OF_WEEK = [
+  { value: 0, label: "Sun" },
+  { value: 1, label: "Mon" },
+  { value: 2, label: "Tue" },
+  { value: 3, label: "Wed" },
+  { value: 4, label: "Thu" },
+  { value: 5, label: "Fri" },
+  { value: 6, label: "Sat" },
 ];
 
 export default function RoomDetail() {
@@ -49,6 +62,15 @@ export default function RoomDetail() {
   const [notes, setNotes] = useState("");
   const [startTime, setStartTime] = useState<string | null>(null);
   const [endTime, setEndTime] = useState<string | null>(null);
+
+  // Recurrence state
+  const [enableRecurrence, setEnableRecurrence] = useState(false);
+  const [recurrenceType, setRecurrenceType] = useState<"daily" | "weekly" | "custom">("weekly");
+  const [recurrenceEndDate, setRecurrenceEndDate] = useState("");
+  const [customDays, setCustomDays] = useState<number[]>([]);
+
+  // Multi-room state
+  const [additionalRoomIds, setAdditionalRoomIds] = useState<number[]>([]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -78,6 +100,12 @@ export default function RoomDetail() {
     }
   });
 
+  const { data: allRooms } = useListRooms({
+    query: { enabled: !!user, queryKey: getListRoomsQueryKey() }
+  });
+
+  const otherRooms = (allRooms ?? []).filter(r => r.id !== roomId && r.active);
+
   const createBooking = useCreateBooking();
 
   const handleBook = async (e: React.FormEvent) => {
@@ -85,6 +113,17 @@ export default function RoomDetail() {
     if (!startTime || !endTime) {
       toast.error("Please select a start and end time.");
       return;
+    }
+
+    if (enableRecurrence) {
+      if (!recurrenceEndDate) {
+        toast.error("Please enter a recurrence end date.");
+        return;
+      }
+      if (recurrenceType === "custom" && customDays.length === 0) {
+        toast.error("Please select at least one day of the week for custom recurrence.");
+        return;
+      }
     }
     
     try {
@@ -96,15 +135,31 @@ export default function RoomDetail() {
           setupConfig,
           startAt: startTime,
           endAt: endTime,
-          notes: notes || undefined
+          notes: notes || undefined,
+          recurrence: enableRecurrence
+            ? {
+                type: recurrenceType,
+                endDate: recurrenceEndDate,
+                daysOfWeek: recurrenceType === "custom" ? customDays : undefined,
+              }
+            : undefined,
+          additionalRoomIds: additionalRoomIds.length > 0 ? additionalRoomIds : undefined,
         }
       });
       
-      toast.success("Booking confirmed!", { description: `You have booked ${room?.displayName}.` });
+      const isRecurring = enableRecurrence;
+      const isMultiRoom = additionalRoomIds.length > 0;
+      let desc = `You have booked ${room?.displayName}.`;
+      if (isRecurring && isMultiRoom) desc = `Series created across ${1 + additionalRoomIds.length} rooms.`;
+      else if (isRecurring) desc = `Recurring series created for ${room?.displayName}.`;
+      else if (isMultiRoom) desc = `Booked ${1 + additionalRoomIds.length} rooms for this event.`;
+
+      toast.success("Booking confirmed!", { description: desc });
       queryClient.invalidateQueries({ queryKey: getGetRoomAvailabilityQueryKey({ roomId, date: dateStr }) });
       setLocation("/bookings");
-    } catch (error) {
-      toast.error("Failed to book room.", { description: "The room might no longer be available." });
+    } catch (error: unknown) {
+      const msg = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
+      toast.error("Failed to book room.", { description: msg ?? "The room might no longer be available." });
     }
   };
 
@@ -113,36 +168,29 @@ export default function RoomDetail() {
 
     const slots = availability?.slots ?? [];
 
-    // If a full range is already selected, reset and start a new selection
     if (startTime && endTime) {
       setStartTime(slot.start);
       setEndTime(null);
       return;
     }
 
-    // No start yet — set start, leave end unset
     if (!startTime) {
       setStartTime(slot.start);
       setEndTime(null);
       return;
     }
 
-    // Start is set, end is not — this is the second click
-    // If user clicks the same slot as start, confirm as a single 30-min slot
     if (slot.start === startTime) {
       setEndTime(slot.end);
       return;
     }
 
-    // Determine order: allow clicking earlier or later
     const clickedAfterStart = new Date(slot.start) > new Date(startTime);
     const rangeStart = clickedAfterStart ? startTime : slot.start;
     const rangeEnd = clickedAfterStart ? slot.end : (
-      // find the slot that ends at startTime
       slots.find(s => s.start === startTime)?.end ?? slot.end
     );
 
-    // Verify all slots in the selected range are available
     const rangeSlots = slots.filter(s =>
       new Date(s.start) >= new Date(rangeStart) &&
       new Date(s.end) <= new Date(rangeEnd),
@@ -150,7 +198,6 @@ export default function RoomDetail() {
 
     const allAvailable = rangeSlots.every(s => s.available);
     if (!allAvailable) {
-      // Range contains unavailable slots — reset to new start
       setStartTime(slot.start);
       setEndTime(null);
       return;
@@ -165,6 +212,18 @@ export default function RoomDetail() {
     const activeEnd = endTime ?? (availability?.slots.find(s => s.start === startTime)?.end);
     if (!activeEnd) return false;
     return new Date(slot.start) >= new Date(startTime) && new Date(slot.end) <= new Date(activeEnd);
+  };
+
+  const toggleAdditionalRoom = (id: number) => {
+    setAdditionalRoomIds(prev =>
+      prev.includes(id) ? prev.filter(r => r !== id) : [...prev, id]
+    );
+  };
+
+  const toggleCustomDay = (day: number) => {
+    setCustomDays(prev =>
+      prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
+    );
   };
 
   if (authLoading || roomLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
@@ -361,8 +420,113 @@ export default function RoomDetail() {
                     className="resize-none h-20"
                   />
                 </div>
+
+                {/* Recurrence */}
+                <div className="border rounded-md p-3 space-y-3 bg-muted/20">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="enableRecurrence"
+                      checked={enableRecurrence}
+                      onCheckedChange={v => setEnableRecurrence(!!v)}
+                    />
+                    <Label htmlFor="enableRecurrence" className="flex items-center gap-1.5 cursor-pointer font-medium">
+                      <Repeat className="h-3.5 w-3.5 text-primary" /> Recurring booking
+                    </Label>
+                  </div>
+
+                  {enableRecurrence && (
+                    <div className="space-y-3 pt-1">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs text-muted-foreground">Repeat</Label>
+                        <Select value={recurrenceType} onValueChange={v => setRecurrenceType(v as "daily" | "weekly" | "custom")}>
+                          <SelectTrigger className="h-8 text-sm">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="daily">Daily</SelectItem>
+                            <SelectItem value="weekly">Weekly (same day)</SelectItem>
+                            <SelectItem value="custom">Custom days</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+
+                      {recurrenceType === "custom" && (
+                        <div className="space-y-1.5">
+                          <Label className="text-xs text-muted-foreground">Days of week</Label>
+                          <div className="flex flex-wrap gap-1">
+                            {DAYS_OF_WEEK.map(d => (
+                              <button
+                                key={d.value}
+                                type="button"
+                                onClick={() => toggleCustomDay(d.value)}
+                                className={`text-xs px-2 py-1 rounded border transition-colors ${
+                                  customDays.includes(d.value)
+                                    ? "bg-primary text-primary-foreground border-primary"
+                                    : "border-border bg-card hover:bg-muted"
+                                }`}
+                              >
+                                {d.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="recEndDate" className="text-xs text-muted-foreground">End date</Label>
+                        <Input
+                          id="recEndDate"
+                          type="date"
+                          value={recurrenceEndDate}
+                          min={format(selectedDate, "yyyy-MM-dd")}
+                          onChange={e => setRecurrenceEndDate(e.target.value)}
+                          className="h-8 text-sm"
+                          required={enableRecurrence}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Additional rooms */}
+                {otherRooms.length > 0 && (
+                  <div className="border rounded-md p-3 space-y-3 bg-muted/20">
+                    <div className="flex items-center gap-1.5">
+                      <PlusCircle className="h-3.5 w-3.5 text-primary" />
+                      <Label className="font-medium">Additional rooms</Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground -mt-1">Book extra rooms for the same time slot.</p>
+                    <div className="space-y-2 max-h-36 overflow-y-auto pr-1">
+                      {otherRooms.map(r => (
+                        <div key={r.id} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`room-${r.id}`}
+                            checked={additionalRoomIds.includes(r.id)}
+                            onCheckedChange={() => toggleAdditionalRoom(r.id)}
+                          />
+                          <Label htmlFor={`room-${r.id}`} className="cursor-pointer text-sm leading-tight">
+                            {r.displayName}
+                            <span className="ml-1.5 text-xs text-muted-foreground">{r.capacity} seats</span>
+                          </Label>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </CardContent>
-              <CardFooter className="bg-muted/30 border-t pt-4">
+              <CardFooter className="bg-muted/30 border-t pt-4 flex-col gap-2 items-stretch">
+                {(enableRecurrence || additionalRoomIds.length > 0) && (
+                  <div className="text-xs text-muted-foreground bg-primary/5 border border-primary/10 rounded p-2 flex gap-1.5">
+                    <Info className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                    <span>
+                      {enableRecurrence && additionalRoomIds.length > 0
+                        ? `Recurring series will be created for ${1 + additionalRoomIds.length} rooms.`
+                        : enableRecurrence
+                        ? "Multiple bookings will be created for this series."
+                        : `Booking will be created for ${1 + additionalRoomIds.length} rooms.`}
+                    </span>
+                  </div>
+                )}
                 <Button 
                   type="submit" 
                   className="w-full font-medium" 

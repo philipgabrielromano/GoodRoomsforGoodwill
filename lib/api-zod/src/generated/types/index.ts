@@ -12,6 +12,8 @@ export * from './adminDashboard';
 export * from './authResponse';
 export * from './booking';
 export * from './bookingInput';
+export * from './bookingRecurrence';
+export * from './bookingRecurrenceType';
 export * from './bookingStatus';
 export * from './branding';
 export * from './brandingUpdate';

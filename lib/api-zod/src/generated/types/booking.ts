@@ -23,5 +23,10 @@ export interface Booking {
   bookedByEmail?: string;
   /** @nullable */
   m365EventId?: string | null;
+  /**
+     * Non-null when this booking belongs to a recurring series or multi-room event group.
+     * @nullable
+     */
+  recurringGroupId?: string | null;
   createdAt: Date;
 }

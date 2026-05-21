@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { BookingRecurrence } from './bookingRecurrence';
 
 export interface BookingInput {
   roomId: number;
@@ -18,4 +19,8 @@ export interface BookingInput {
   setupConfig: string;
   /** @nullable */
   notes?: string | null;
+  /** Optional recurrence rule. Omit for a one-off booking. */
+  recurrence?: BookingRecurrence | null;
+  /** Optional list of extra room IDs to book for the same time slot. */
+  additionalRoomIds?: number[];
 }

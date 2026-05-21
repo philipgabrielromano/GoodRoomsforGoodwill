@@ -13,7 +13,7 @@ export interface UserRegistration {
   /** @minLength 1 */
   name: string;
   email: string;
-  company: string;
+  company?: string;
   /** @nullable */
   phone?: string | null;
 }
@@ -129,6 +129,27 @@ export interface RoomStats {
   peakHour: number | null;
 }
 
+/**
+ * daily: every day, weekly: same day each week, custom: specific days of the week
+ */
+export type BookingRecurrenceType = typeof BookingRecurrenceType[keyof typeof BookingRecurrenceType];
+
+
+export const BookingRecurrenceType = {
+  daily: 'daily',
+  weekly: 'weekly',
+  custom: 'custom',
+} as const;
+
+export interface BookingRecurrence {
+  /** daily: every day, weekly: same day each week, custom: specific days of the week */
+  type: BookingRecurrenceType;
+  /** Last date (inclusive) for the recurrence series (YYYY-MM-DD) */
+  endDate: string;
+  /** Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on. */
+  daysOfWeek?: number[];
+}
+
 export interface BookingInput {
   roomId: number;
   startAt: string;
@@ -141,6 +162,10 @@ export interface BookingInput {
   setupConfig: string;
   /** @nullable */
   notes?: string | null;
+  /** Optional recurrence rule. Omit for a one-off booking. */
+  recurrence?: BookingRecurrence | null;
+  /** Optional list of extra room IDs to book for the same time slot. */
+  additionalRoomIds?: number[];
 }
 
 export type BookingStatus = typeof BookingStatus[keyof typeof BookingStatus];
@@ -167,6 +192,11 @@ export interface Booking {
   bookedByEmail?: string;
   /** @nullable */
   m365EventId?: string | null;
+  /**
+     * Non-null when this booking belongs to a recurring series or multi-room event group.
+     * @nullable
+     */
+  recurringGroupId?: string | null;
   createdAt: string;
 }
 

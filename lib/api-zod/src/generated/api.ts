@@ -198,6 +198,7 @@ export const ListBookingsResponseItem = zod.object({
   "bookedByName": zod.string().optional(),
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
+  "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
   "createdAt": zod.coerce.date()
 })
 export const ListBookingsResponse = zod.array(ListBookingsResponseItem)
@@ -208,6 +209,9 @@ export const ListBookingsResponse = zod.array(ListBookingsResponseItem)
  */
 
 
+export const createBookingBodyRecurrenceDaysOfWeekItemMin = 0;
+export const createBookingBodyRecurrenceDaysOfWeekItemMax = 6;
+
 
 
 export const CreateBookingBody = zod.object({
@@ -217,7 +221,13 @@ export const CreateBookingBody = zod.object({
   "title": zod.string().min(1),
   "seatsNeeded": zod.number().min(1),
   "setupConfig": zod.string().describe('Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square)'),
-  "notes": zod.string().nullish()
+  "notes": zod.string().nullish(),
+  "recurrence": zod.object({
+  "type": zod.enum(['daily', 'weekly', 'custom']).describe('daily: every day, weekly: same day each week, custom: specific days of the week'),
+  "endDate": zod.coerce.date().describe('Last date (inclusive) for the recurrence series (YYYY-MM-DD)'),
+  "daysOfWeek": zod.array(zod.number().min(createBookingBodyRecurrenceDaysOfWeekItemMin).max(createBookingBodyRecurrenceDaysOfWeekItemMax)).optional().describe('Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on.')
+}).nullish().describe('Optional recurrence rule. Omit for a one-off booking.'),
+  "additionalRoomIds": zod.array(zod.number()).optional().describe('Optional list of extra room IDs to book for the same time slot.')
 })
 
 
@@ -238,6 +248,7 @@ export const ListUpcomingBookingsResponseItem = zod.object({
   "bookedByName": zod.string().optional(),
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
+  "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
   "createdAt": zod.coerce.date()
 })
 export const ListUpcomingBookingsResponse = zod.array(ListUpcomingBookingsResponseItem)
@@ -264,6 +275,7 @@ export const GetBookingResponse = zod.object({
   "bookedByName": zod.string().optional(),
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
+  "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
   "createdAt": zod.coerce.date()
 })
 
@@ -272,6 +284,14 @@ export const GetBookingResponse = zod.object({
  * @summary Cancel a booking
  */
 export const CancelBookingParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary Cancel all future bookings in the same recurring series (including this one)
+ */
+export const CancelBookingSeriesParams = zod.object({
   "id": zod.coerce.number()
 })
 

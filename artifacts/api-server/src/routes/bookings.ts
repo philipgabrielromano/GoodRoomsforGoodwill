@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
+import { randomUUID } from "crypto";
 import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable } from "@workspace/db";
 import {
   CreateBookingBody,
@@ -32,6 +33,7 @@ function formatBooking(
     bookedByName: b.bookedByName,
     bookedByEmail: b.bookedByEmail,
     m365EventId: b.m365EventId ?? null,
+    recurringGroupId: b.recurringGroupId ?? null,
     createdAt: b.createdAt.toISOString(),
   };
 }
@@ -60,6 +62,45 @@ async function sendBookingNotifications(
   for (const contact of allContacts) {
     await sendNotificationEmail(contact.name, contact.email, subject, content);
   }
+}
+
+function generateOccurrences(
+  start: Date,
+  end: Date,
+  recurrence: { type: string; endDate: Date; daysOfWeek?: number[] } | null | undefined,
+): Array<{ start: Date; end: Date }> {
+  if (!recurrence) return [{ start, end }];
+
+  const duration = end.getTime() - start.getTime();
+  const endDate = new Date(recurrence.endDate);
+  endDate.setHours(23, 59, 59, 999);
+
+  const occurrences: Array<{ start: Date; end: Date }> = [];
+
+  if (recurrence.type === "daily") {
+    let current = new Date(start);
+    while (current <= endDate && occurrences.length < 104) {
+      occurrences.push({ start: new Date(current), end: new Date(current.getTime() + duration) });
+      current = new Date(current.getTime() + 24 * 60 * 60 * 1000);
+    }
+  } else if (recurrence.type === "weekly") {
+    let current = new Date(start);
+    while (current <= endDate && occurrences.length < 104) {
+      occurrences.push({ start: new Date(current), end: new Date(current.getTime() + duration) });
+      current = new Date(current.getTime() + 7 * 24 * 60 * 60 * 1000);
+    }
+  } else if (recurrence.type === "custom") {
+    const days = recurrence.daysOfWeek ?? [];
+    let current = new Date(start);
+    while (current <= endDate && occurrences.length < 104) {
+      if (days.includes(current.getDay())) {
+        occurrences.push({ start: new Date(current), end: new Date(current.getTime() + duration) });
+      }
+      current = new Date(current.getTime() + 24 * 60 * 60 * 1000);
+    }
+  }
+
+  return occurrences;
 }
 
 // GET /bookings — User's own bookings
@@ -106,7 +147,7 @@ router.get("/bookings/upcoming", requireAuth, async (req, res): Promise<void> =>
   res.json(ListUpcomingBookingsResponse.parse(result));
 });
 
-// POST /bookings — Create a booking
+// POST /bookings — Create a booking (supports recurrence and multi-room)
 router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   const user = (req as AuthRequest).user!;
   const parsed = CreateBookingBody.safeParse(req.body);
@@ -115,22 +156,8 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, notes } = parsed.data;
+  const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, notes, recurrence, additionalRoomIds } = parsed.data;
 
-  // Load global settings and room in parallel
-  const [[room], settingsRows] = await Promise.all([
-    db.select().from(roomsTable).where(
-      and(eq(roomsTable.id, roomId), eq(roomsTable.active, true)),
-    ).limit(1),
-    db.select().from(settingsTable).limit(1),
-  ]);
-
-  if (!room) {
-    res.status(404).json({ error: "Room not found" });
-    return;
-  }
-
-  const settings = settingsRows[0];
   const start = new Date(startAt);
   const end = new Date(endAt);
 
@@ -142,155 +169,249 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   const durationMs = end.getTime() - start.getTime();
   const durationMinutes = durationMs / 60000;
 
-  // Enforce global booking window (how far ahead bookings are allowed)
-  if (settings?.bookingWindowDays) {
-    const maxStart = new Date(Date.now() + settings.bookingWindowDays * 24 * 60 * 60 * 1000);
-    if (start > maxStart) {
-      res.status(400).json({
-        error: `Bookings can only be made up to ${settings.bookingWindowDays} days in advance`,
-      });
+  // Generate all time slot occurrences
+  const occurrences = generateOccurrences(start, end, recurrence ?? null);
+  if (occurrences.length === 0) {
+    res.status(400).json({ error: "Recurrence rule produced no valid occurrences." });
+    return;
+  }
+  if (occurrences.length > 104) {
+    res.status(400).json({ error: "Recurring series cannot exceed 104 occurrences. Please shorten the end date." });
+    return;
+  }
+
+  // Determine all rooms to book
+  const allRoomIds = [roomId, ...(additionalRoomIds ?? [])];
+  const uniqueRoomIds = [...new Set(allRoomIds)];
+
+  // Load global settings and all requested rooms in parallel
+  const [settingsRows, rooms] = await Promise.all([
+    db.select().from(settingsTable).limit(1),
+    db.select().from(roomsTable).where(
+      and(inArray(roomsTable.id, uniqueRoomIds), eq(roomsTable.active, true)),
+    ),
+  ]);
+
+  if (rooms.length !== uniqueRoomIds.length) {
+    const foundIds = rooms.map(r => r.id);
+    const missing = uniqueRoomIds.filter(id => !foundIds.includes(id));
+    res.status(404).json({ error: `Room(s) not found or inactive: ${missing.join(", ")}` });
+    return;
+  }
+
+  const settings = settingsRows[0];
+
+  // Validate booking duration and booking window against all occurrences
+  for (const occ of occurrences) {
+    if (settings?.bookingWindowDays) {
+      const maxStart = new Date(Date.now() + settings.bookingWindowDays * 24 * 60 * 60 * 1000);
+      if (occ.start > maxStart) {
+        res.status(400).json({
+          error: `Bookings can only be made up to ${settings.bookingWindowDays} days in advance. Recurrence end date is too far out.`,
+        });
+        return;
+      }
+    }
+  }
+
+  if (settings?.minBookingMinutes && durationMinutes < settings.minBookingMinutes) {
+    res.status(400).json({ error: `Minimum booking duration is ${settings.minBookingMinutes} minutes` });
+    return;
+  }
+  if (settings?.maxBookingMinutes && durationMinutes > settings.maxBookingMinutes) {
+    res.status(400).json({ error: `Maximum booking duration is ${settings.maxBookingMinutes} minutes` });
+    return;
+  }
+
+  for (const room of rooms) {
+    if (seatsNeeded > room.capacity) {
+      res.status(400).json({ error: `Room "${room.displayName}" capacity is ${room.capacity} seats` });
       return;
     }
   }
 
-  // Enforce minimum booking duration
-  if (settings?.minBookingMinutes && durationMinutes < settings.minBookingMinutes) {
-    res.status(400).json({
-      error: `Minimum booking duration is ${settings.minBookingMinutes} minutes`,
-    });
-    return;
-  }
-
-  // Enforce maximum booking duration
-  if (settings?.maxBookingMinutes && durationMinutes > settings.maxBookingMinutes) {
-    res.status(400).json({
-      error: `Maximum booking duration is ${settings.maxBookingMinutes} minutes`,
-    });
-    return;
-  }
-
-  if (seatsNeeded > room.capacity) {
-    res.status(400).json({ error: `Room capacity is ${room.capacity} seats` });
-    return;
-  }
-
-  // Effective buffer: room-specific, falling back to global default
-  const effectiveBufferMinutes =
-    room.bufferMinutes > 0
-      ? room.bufferMinutes
-      : (settings?.defaultBufferMinutes ?? 0);
-
-  // Check for conflicts in local DB (including buffer time)
-  const conflictingBookings = await db.select().from(bookingsTable).where(
+  // Check local DB conflicts for each room × occurrence
+  const existingBookings = await db.select().from(bookingsTable).where(
     and(
-      eq(bookingsTable.roomId, roomId),
+      inArray(bookingsTable.roomId, uniqueRoomIds),
       eq(bookingsTable.status, "confirmed"),
     ),
   );
 
-  const bufferMs = effectiveBufferMinutes * 60 * 1000;
+  const roomMap = new Map(rooms.map(r => [r.id, r]));
 
-  for (const existing of conflictingBookings) {
-    const existingStart = new Date(existing.startAt);
-    const existingEnd = new Date(new Date(existing.endAt).getTime() + bufferMs);
+  for (const room of rooms) {
+    const effectiveBufferMinutes =
+      room.bufferMinutes > 0
+        ? room.bufferMinutes
+        : (settings?.defaultBufferMinutes ?? 0);
+    const bufferMs = effectiveBufferMinutes * 60 * 1000;
 
-    // New booking cannot start during another booking's buffer window
-    // Also check if new booking's buffer window conflicts
-    const newEndWithBuffer = new Date(end.getTime() + bufferMs);
+    const roomBookings = existingBookings.filter(b => b.roomId === room.id);
 
-    if (start < existingEnd && newEndWithBuffer > existingStart) {
-      res.status(409).json({
-        error: `Time slot conflicts with an existing booking. Note: ${room.bufferMinutes} minutes of setup time is required after each booking.`,
-      });
-      return;
+    for (const occ of occurrences) {
+      for (const existing of roomBookings) {
+        const existingStart = new Date(existing.startAt);
+        const existingEnd = new Date(new Date(existing.endAt).getTime() + bufferMs);
+        const newEndWithBuffer = new Date(occ.end.getTime() + bufferMs);
+
+        if (occ.start < existingEnd && newEndWithBuffer > existingStart) {
+          res.status(409).json({
+            error: `Time slot on ${occ.start.toISOString().slice(0, 10)} conflicts with an existing booking for "${room.displayName}".`,
+          });
+          return;
+        }
+      }
     }
   }
+
+  // Generate a shared group ID when creating multiple linked bookings
+  const isMultiple = occurrences.length > 1 || uniqueRoomIds.length > 1;
+  const recurringGroupId = isMultiple ? randomUUID() : null;
 
   const graphEnabled = isGraphConfigured();
-  const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
 
-  // When Graph IS configured, first check the room's live calendar for conflicts,
-  // then create the event — only persisting to DB if both succeed.
-  let preCreatedEventId: string | null = null;
+  // Graph integration: create calendar events for each occurrence × room
+  // We collect eventIds keyed by [roomIndex][occurrenceIndex] to persist later.
+  // On any failure we clean up already-created events and abort.
+  const createdEventIds: Array<Array<string | null>> = rooms.map(() =>
+    occurrences.map(() => null),
+  );
+
   if (graphEnabled) {
-    // Query Graph with buffer-extended window: catch events whose post-meeting buffer
-    // would overlap with the requested start, and events that start inside our buffer window.
-    const bufferQueryStart = new Date(start.getTime() - bufferMs);
-    const bufferQueryEnd = new Date(end.getTime() + bufferMs);
+    const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
 
-    let calendarEvents;
-    try {
-      calendarEvents = await getRoomCalendarEvents(
-        room.mailboxAddress,
-        bufferQueryStart.toISOString(),
-        bufferQueryEnd.toISOString(),
-      );
-    } catch {
-      // Fail closed: if Graph is configured but unreachable, block the booking
-      res.status(503).json({
-        error: "Unable to verify room calendar availability with Microsoft 365. Please try again shortly.",
-      });
-      return;
-    }
+    for (let ri = 0; ri < rooms.length; ri++) {
+      const room = rooms[ri];
+      const effectiveBufferMinutes =
+        room.bufferMinutes > 0 ? room.bufferMinutes : (settings?.defaultBufferMinutes ?? 0);
+      const bufferMs = effectiveBufferMinutes * 60 * 1000;
 
-    // Apply buffer logic: existing event [evStart, evEnd+buffer] must not overlap [start, end+buffer]
-    const graphConflict = calendarEvents.some((ev) => {
-      const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
-      const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
-      const evEndWithBuffer = new Date(evEnd.getTime() + bufferMs);
-      const newEndWithBuffer = new Date(end.getTime() + bufferMs);
-      return start < evEndWithBuffer && newEndWithBuffer > evStart;
-    });
+      for (let oi = 0; oi < occurrences.length; oi++) {
+        const occ = occurrences[oi];
 
-    if (graphConflict) {
-      res.status(409).json({
-        error: `This time slot conflicts with an existing event in the room's Microsoft 365 calendar (including ${effectiveBufferMinutes} min buffer time).`,
-      });
-      return;
-    }
+        // Check Graph calendar for conflicts on this room × occurrence
+        const bufferQueryStart = new Date(occ.start.getTime() - bufferMs);
+        const bufferQueryEnd = new Date(occ.end.getTime() + bufferMs);
 
-    preCreatedEventId = await createRoomEvent(
-      room.mailboxAddress,
-      title,
-      start.toISOString(),
-      end.toISOString(),
-      user.name,
-      user.email,
-      eventBody,
-    );
+        let calendarEvents;
+        try {
+          calendarEvents = await getRoomCalendarEvents(
+            room.mailboxAddress,
+            bufferQueryStart.toISOString(),
+            bufferQueryEnd.toISOString(),
+          );
+        } catch {
+          // Clean up any events already created
+          await cleanupGraphEvents(rooms, createdEventIds);
+          res.status(503).json({
+            error: "Unable to verify room calendar availability with Microsoft 365. Please try again shortly.",
+          });
+          return;
+        }
 
-    if (!preCreatedEventId) {
-      res.status(502).json({
-        error: "Failed to create calendar event on the room's Microsoft 365 mailbox. Please try again or contact support.",
-      });
-      return;
+        const graphConflict = calendarEvents.some((ev) => {
+          const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
+          const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
+          const evEndWithBuffer = new Date(evEnd.getTime() + bufferMs);
+          const newEndWithBuffer = new Date(occ.end.getTime() + bufferMs);
+          return occ.start < evEndWithBuffer && newEndWithBuffer > evStart;
+        });
+
+        if (graphConflict) {
+          await cleanupGraphEvents(rooms, createdEventIds);
+          res.status(409).json({
+            error: `Time slot on ${occ.start.toISOString().slice(0, 10)} conflicts with an existing event in "${room.displayName}"'s Microsoft 365 calendar.`,
+          });
+          return;
+        }
+
+        const eventId = await createRoomEvent(
+          room.mailboxAddress,
+          title,
+          occ.start.toISOString(),
+          occ.end.toISOString(),
+          user.name,
+          user.email,
+          eventBody,
+        );
+
+        if (!eventId) {
+          await cleanupGraphEvents(rooms, createdEventIds);
+          res.status(502).json({
+            error: "Failed to create a calendar event on a room's Microsoft 365 mailbox. Please try again or contact support.",
+          });
+          return;
+        }
+
+        createdEventIds[ri][oi] = eventId;
+      }
     }
   }
 
-  // Persist the booking (Graph event already created when configured)
-  const [booking] = await db.insert(bookingsTable).values({
-    roomId,
-    bookedByName: user.name,
-    bookedByEmail: user.email,
-    isTenantUser: user.isTenantUser,
-    userId: user.isTenantUser ? null : Number(user.id),
-    title,
-    startAt: start,
-    endAt: end,
-    seatsNeeded,
-    setupConfig,
-    notes: notes ?? null,
-    status: "confirmed",
-    m365EventId: preCreatedEventId,
-  }).returning();
+  // Build and insert all booking rows
+  type BookingInsertValue = Parameters<typeof db.insert>[0] extends infer T
+    ? T extends { values: (v: infer V) => unknown } ? V : never
+    : never;
 
-  // Send admin notifications (async, don't block response)
-  sendBookingNotifications(booking, room.displayName, "created").catch(() => {});
+  const insertValues = rooms.flatMap((room, ri) =>
+    occurrences.map((occ, oi) => ({
+      roomId: room.id,
+      bookedByName: user.name,
+      bookedByEmail: user.email,
+      isTenantUser: user.isTenantUser,
+      userId: user.isTenantUser ? null : Number(user.id),
+      title,
+      startAt: occ.start,
+      endAt: occ.end,
+      seatsNeeded,
+      setupConfig,
+      notes: notes ?? null,
+      status: "confirmed" as const,
+      m365EventId: createdEventIds[ri][oi],
+      recurringGroupId,
+    })),
+  );
 
-  const result = formatBooking(booking, room.displayName);
-  req.log.info({ bookingId: booking.id, roomId, userId: user.id }, "Booking created");
+  const createdBookings = await db.insert(bookingsTable).values(insertValues).returning();
+
+  // Send admin notifications for the first booking (fire-and-forget)
+  if (createdBookings[0]) {
+    const primaryRoom = roomMap.get(createdBookings[0].roomId);
+    if (primaryRoom) {
+      sendBookingNotifications(createdBookings[0], primaryRoom.displayName, "created").catch(() => {});
+    }
+  }
+
+  const firstBooking = createdBookings[0];
+  const firstRoom = roomMap.get(firstBooking.roomId);
+  const result = formatBooking(firstBooking, firstRoom?.displayName ?? "Unknown Room");
+
+  req.log.info(
+    { bookingId: firstBooking.id, roomIds: uniqueRoomIds, occurrences: occurrences.length, recurringGroupId },
+    "Booking(s) created",
+  );
   res.status(201).json(GetBookingResponse.parse(result));
 });
+
+// Helper: clean up Graph calendar events that were pre-created before a failure
+async function cleanupGraphEvents(
+  rooms: Array<typeof roomsTable.$inferSelect>,
+  createdEventIds: Array<Array<string | null>>,
+): Promise<void> {
+  for (let ri = 0; ri < rooms.length; ri++) {
+    for (let oi = 0; oi < createdEventIds[ri].length; oi++) {
+      const eventId = createdEventIds[ri][oi];
+      if (eventId) {
+        try {
+          await deleteRoomEvent(rooms[ri].mailboxAddress, eventId);
+        } catch {
+          // Best-effort cleanup; log but don't throw
+        }
+      }
+    }
+  }
+}
 
 // GET /bookings/:id — Get a specific booking
 router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
@@ -308,7 +429,6 @@ router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  // Users can only see their own bookings (admins can see all)
   if (booking.bookedByEmail !== user.email && !user.isAdmin) {
     res.status(403).json({ error: "Forbidden" });
     return;
@@ -320,7 +440,7 @@ router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   res.json(GetBookingResponse.parse(formatBooking(booking, roomName)));
 });
 
-// DELETE /bookings/:id — Cancel a booking
+// DELETE /bookings/:id — Cancel a single booking
 router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   const params = CancelBookingParams.safeParse(req.params);
   if (!params.success) {
@@ -341,11 +461,8 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  // Look up room before deletion (needed for Graph + notification)
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
 
-  // Delete from M365 calendar first — fail closed: if Graph is configured and
-  // the deletion fails, do NOT remove the DB record (avoids orphaned calendar events).
   if (booking.m365EventId && room) {
     try {
       await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
@@ -357,15 +474,87 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     }
   }
 
-  // Hard-delete the booking record (only reached if Graph deletion succeeded or no event to delete)
   await db.delete(bookingsTable).where(eq(bookingsTable.id, booking.id));
 
-  // Send admin notifications (fire-and-forget)
   if (room) {
     sendBookingNotifications(booking, room.displayName, "cancelled").catch(() => {});
   }
 
   req.log.info({ bookingId: booking.id, userId: user.id }, "Booking deleted");
+  res.sendStatus(204);
+});
+
+// DELETE /bookings/:id/series — Cancel all future bookings in the same recurring series
+router.delete("/bookings/:id/series", requireAuth, async (req, res): Promise<void> => {
+  const params = CancelBookingParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const user = (req as AuthRequest).user!;
+  const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
+
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+
+  if (booking.bookedByEmail !== user.email && !user.isAdmin) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  if (!booking.recurringGroupId) {
+    res.status(404).json({ error: "This booking is not part of a recurring series." });
+    return;
+  }
+
+  const now = new Date();
+
+  // Find all future confirmed bookings in the same series (including this one if in future)
+  const seriesBookings = await db.select().from(bookingsTable).where(
+    and(
+      eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+      eq(bookingsTable.status, "confirmed"),
+      gte(bookingsTable.startAt, now),
+    ),
+  );
+
+  if (seriesBookings.length === 0) {
+    res.status(404).json({ error: "No future bookings found in this series." });
+    return;
+  }
+
+  // Load rooms needed for Graph cleanup
+  const seriesRoomIds = [...new Set(seriesBookings.map(b => b.roomId))];
+  const seriesRooms = await db.select().from(roomsTable).where(inArray(roomsTable.id, seriesRoomIds));
+  const seriesRoomMap = new Map(seriesRooms.map(r => [r.id, r]));
+
+  // Delete Graph events (fail-closed: if Graph event deletion fails, abort)
+  for (const b of seriesBookings) {
+    if (b.m365EventId) {
+      const room = seriesRoomMap.get(b.roomId);
+      if (room) {
+        try {
+          await deleteRoomEvent(room.mailboxAddress, b.m365EventId);
+        } catch {
+          res.status(502).json({
+            error: "Could not remove one or more Microsoft 365 calendar events. The series has not been fully cancelled. Please try again or contact an administrator.",
+          });
+          return;
+        }
+      }
+    }
+  }
+
+  const seriesIds = seriesBookings.map(b => b.id);
+  await db.delete(bookingsTable).where(inArray(bookingsTable.id, seriesIds));
+
+  req.log.info(
+    { recurringGroupId: booking.recurringGroupId, cancelledCount: seriesIds.length, userId: user.id },
+    "Recurring series cancelled",
+  );
   res.sendStatus(204);
 });
 

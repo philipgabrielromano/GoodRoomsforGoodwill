@@ -10,7 +10,7 @@ export interface UserRegistration {
   /** @minLength 1 */
   name: string;
   email: string;
-  company: string;
+  company?: string;
   /** @nullable */
   phone?: string | null;
 }

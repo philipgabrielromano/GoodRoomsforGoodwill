@@ -317,6 +317,25 @@ paths:
         "404":
           description: Not found
 
+  /bookings/{id}/series:
+    delete:
+      operationId: cancelBookingSeries
+      tags: [bookings]
+      summary: Cancel all future bookings in the same recurring series (including this one)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Series cancelled
+        "404":
+          description: Not found or not part of a series
+
   # ─── Admin ───────────────────────────────────────────────────────────────────
 
   /admin/dashboard:
@@ -776,6 +795,26 @@ components:
 
     # ─── Bookings ─────────────────────────────────────────────────────────────
 
+    BookingRecurrence:
+      type: object
+      required: [type, endDate]
+      properties:
+        type:
+          type: string
+          enum: [daily, weekly, custom]
+          description: "daily: every day, weekly: same day each week, custom: specific days of the week"
+        endDate:
+          type: string
+          format: date
+          description: Last date (inclusive) for the recurrence series (YYYY-MM-DD)
+        daysOfWeek:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 6
+          description: "Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on."
+
     BookingInput:
       type: object
       required: [roomId, startAt, endAt, title, seatsNeeded, setupConfig]
@@ -799,6 +838,15 @@ components:
           description: Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square)
         notes:
           type: ["string", "null"]
+        recurrence:
+          $ref: "#/components/schemas/BookingRecurrence"
+          nullable: true
+          description: Optional recurrence rule. Omit for a one-off booking.
+        additionalRoomIds:
+          type: array
+          items:
+            type: integer
+          description: Optional list of extra room IDs to book for the same time slot.
 
     Booking:
       type: object
@@ -833,6 +881,9 @@ components:
           type: string
         m365EventId:
           type: ["string", "null"]
+        recurringGroupId:
+          type: ["string", "null"]
+          description: Non-null when this booking belongs to a recurring series or multi-room event group.
         createdAt:
           type: string
           format: date-time
