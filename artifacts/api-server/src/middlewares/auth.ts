@@ -1,7 +1,11 @@
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
 
-const JWT_SECRET = process.env.SESSION_SECRET ?? "dev-secret-change-in-production";
+const _jwtSecretRaw = process.env.SESSION_SECRET;
+if (!_jwtSecretRaw) {
+  throw new Error("SESSION_SECRET environment variable is required but not set. Server startup aborted.");
+}
+const JWT_SECRET: string = _jwtSecretRaw;
 
 export interface AuthUser {
   id: string;

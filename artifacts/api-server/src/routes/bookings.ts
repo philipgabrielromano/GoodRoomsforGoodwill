@@ -10,7 +10,7 @@ import {
   GetBookingResponse,
 } from "@workspace/api-zod";
 import { requireAuth } from "../middlewares/auth";
-import { createRoomEvent, deleteRoomEvent, sendNotificationEmail } from "../lib/graph";
+import { createRoomEvent, deleteRoomEvent, sendNotificationEmail, isGraphConfigured } from "../lib/graph";
 
 const router = Router();
 
@@ -165,7 +165,32 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     }
   }
 
-  // Create the booking in the DB first
+  const graphEnabled = isGraphConfigured();
+  const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
+
+  // When Graph IS configured, create the calendar event FIRST.
+  // Only persist the booking if the event succeeds, so the two systems stay in sync.
+  let preCreatedEventId: string | null = null;
+  if (graphEnabled) {
+    preCreatedEventId = await createRoomEvent(
+      room.mailboxAddress,
+      title,
+      start.toISOString(),
+      end.toISOString(),
+      user.name,
+      user.email,
+      eventBody,
+    );
+
+    if (!preCreatedEventId) {
+      res.status(502).json({
+        error: "Failed to create calendar event on the room's Microsoft 365 mailbox. Please try again or contact support.",
+      });
+      return;
+    }
+  }
+
+  // Persist the booking (Graph event already created when configured)
   const [booking] = await db.insert(bookingsTable).values({
     roomId,
     bookedByName: user.name,
@@ -179,27 +204,8 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     setupConfig,
     notes: notes ?? null,
     status: "confirmed",
+    m365EventId: preCreatedEventId,
   }).returning();
-
-  // Try to create the calendar event in M365
-  const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
-  const m365EventId = await createRoomEvent(
-    room.mailboxAddress,
-    title,
-    start.toISOString(),
-    end.toISOString(),
-    user.name,
-    user.email,
-    eventBody,
-  );
-
-  // Update the booking with the M365 event ID
-  if (m365EventId) {
-    await db.update(bookingsTable)
-      .set({ m365EventId })
-      .where(eq(bookingsTable.id, booking.id));
-    booking.m365EventId = m365EventId;
-  }
 
   // Send admin notifications (async, don't block response)
   sendBookingNotifications(booking, room.displayName, "created").catch(() => {});

@@ -8,8 +8,12 @@ const senderEmail = process.env.MS_SENDER_EMAIL;
 
 let credential: ClientSecretCredential | null = null;
 
-function isConfigured(): boolean {
+export function isGraphConfigured(): boolean {
   return !!(tenantId && clientId && clientSecret);
+}
+
+function isConfigured(): boolean {
+  return isGraphConfigured();
 }
 
 function getCredential(): ClientSecretCredential {

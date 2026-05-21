@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
-import { 
+import {
   useGetAdminDashboard,
   useListAdminRooms,
   useListAdminContacts,
@@ -9,15 +10,34 @@ import {
   useGetGlobalSettings,
   useUpdateBranding,
   useUpdateGlobalSettings,
+  useCreateAdminRoom,
+  useUpdateAdminRoom,
+  useDeleteAdminRoom,
+  useCreateAdminContact,
+  useDeleteAdminContact,
+  getListAdminRoomsQueryKey,
+  getListAdminContactsQueryKey,
   getGetAdminDashboardQueryKey,
-  getListAdminRoomsQueryKey
+  type Room,
 } from "@workspace/api-client-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Loader2, Settings, Users, Building, Paintbrush } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Admin() {
@@ -26,11 +46,8 @@ export default function Admin() {
 
   useEffect(() => {
     if (!authLoading) {
-      if (!user) {
-        setLocation("/login");
-      } else if (!user.isAdmin) {
-        setLocation("/");
-      }
+      if (!user) setLocation("/login");
+      else if (!user.isAdmin) setLocation("/");
     }
   }, [user, authLoading, setLocation]);
 
@@ -53,19 +70,16 @@ export default function Admin() {
           <TabsTrigger value="branding" className="gap-2"><Paintbrush className="h-4 w-4" /> Branding</TabsTrigger>
           <TabsTrigger value="settings" className="gap-2"><Settings className="h-4 w-4" /> Settings</TabsTrigger>
         </TabsList>
-        
+
         <TabsContent value="rooms" className="animate-in fade-in">
           <RoomsManager />
         </TabsContent>
-        
         <TabsContent value="contacts" className="animate-in fade-in">
           <ContactsManager />
         </TabsContent>
-        
         <TabsContent value="branding" className="animate-in fade-in">
           <BrandingManager />
         </TabsContent>
-        
         <TabsContent value="settings" className="animate-in fade-in">
           <SettingsManager />
         </TabsContent>
@@ -76,160 +90,416 @@ export default function Admin() {
 
 function AdminStats() {
   const { data: dashboard, isLoading } = useGetAdminDashboard();
-
   if (isLoading) return <div className="h-24 bg-muted animate-pulse rounded-xl" />;
   if (!dashboard) return null;
-
   return (
     <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-      <Card>
-        <CardContent className="pt-6">
-          <div className="text-2xl font-bold">{dashboard.activeRooms} / {dashboard.totalRooms}</div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Active Spaces</p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="pt-6">
-          <div className="text-2xl font-bold">{dashboard.bookingsToday}</div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Bookings Today</p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="pt-6">
-          <div className="text-2xl font-bold">{dashboard.upcomingBookings}</div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Upcoming</p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardContent className="pt-6">
-          <div className="text-2xl font-bold">{dashboard.totalUsers || 0}</div>
-          <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">Total Users</p>
-        </CardContent>
-      </Card>
+      {[
+        { value: `${dashboard.activeRooms} / ${dashboard.totalRooms}`, label: "Active Spaces" },
+        { value: dashboard.bookingsToday, label: "Bookings Today" },
+        { value: dashboard.upcomingBookings, label: "Upcoming" },
+        { value: dashboard.totalUsers ?? 0, label: "Total Users" },
+      ].map(({ value, label }) => (
+        <Card key={label}>
+          <CardContent className="pt-6">
+            <div className="text-2xl font-bold">{value}</div>
+            <p className="text-xs text-muted-foreground uppercase tracking-wider mt-1">{label}</p>
+          </CardContent>
+        </Card>
+      ))}
     </div>
   );
 }
 
+type RoomFormData = {
+  displayName: string;
+  mailboxAddress: string;
+  capacity: number;
+  bufferMinutes: number;
+  building: string;
+  floor: string;
+  description: string;
+  active: boolean;
+};
+
+const emptyRoomForm = (): RoomFormData => ({
+  displayName: "",
+  mailboxAddress: "",
+  capacity: 10,
+  bufferMinutes: 15,
+  building: "",
+  floor: "",
+  description: "",
+  active: true,
+});
+
+function roomToForm(room: Room): RoomFormData {
+  return {
+    displayName: room.displayName,
+    mailboxAddress: room.mailboxAddress,
+    capacity: room.capacity,
+    bufferMinutes: room.bufferMinutes,
+    building: room.building ?? "",
+    floor: room.floor ?? "",
+    description: room.description ?? "",
+    active: room.active,
+  };
+}
+
 function RoomsManager() {
+  const qc = useQueryClient();
   const { data: rooms, isLoading } = useListAdminRooms();
+  const createRoom = useCreateAdminRoom();
+  const updateRoom = useUpdateAdminRoom();
+  const deleteRoom = useDeleteAdminRoom();
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<Room | null>(null);
+  const [form, setForm] = useState<RoomFormData>(emptyRoomForm());
+  const [deleteTarget, setDeleteTarget] = useState<Room | null>(null);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminRoomsQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetAdminDashboardQueryKey() });
+  };
+
+  const openAdd = () => {
+    setEditingRoom(null);
+    setForm(emptyRoomForm());
+    setDialogOpen(true);
+  };
+
+  const openEdit = (room: Room) => {
+    setEditingRoom(room);
+    setForm(roomToForm(room));
+    setDialogOpen(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      displayName: form.displayName,
+      mailboxAddress: form.mailboxAddress,
+      capacity: form.capacity,
+      bufferMinutes: form.bufferMinutes,
+      building: form.building || undefined,
+      floor: form.floor || undefined,
+      description: form.description || undefined,
+      active: form.active,
+    };
+
+    try {
+      if (editingRoom) {
+        await updateRoom.mutateAsync({ id: editingRoom.id, data: payload });
+        toast.success("Room updated");
+      } else {
+        await createRoom.mutateAsync({ data: payload });
+        toast.success("Room created");
+      }
+      invalidate();
+      setDialogOpen(false);
+    } catch {
+      toast.error(editingRoom ? "Failed to update room" : "Failed to create room");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteRoom.mutateAsync({ id: deleteTarget.id });
+      toast.success("Room deleted");
+      invalidate();
+    } catch {
+      toast.error("Failed to delete room");
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
+
+  const isSubmitting = createRoom.isPending || updateRoom.isPending;
 
   if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <div>
-          <CardTitle>Spaces Directory</CardTitle>
-          <CardDescription>Manage bookable rooms across your organization.</CardDescription>
-        </div>
-        <Button>Add Space</Button>
-      </CardHeader>
-      <CardContent>
-        {rooms?.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">No rooms configured yet.</div>
-        ) : (
-          <div className="border rounded-md">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-muted/50 border-b">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Capacity</th>
-                  <th className="px-4 py-3 font-medium">Location</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rooms?.map((room) => (
-                  <tr key={room.id} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="px-4 py-3 font-medium">{room.displayName}</td>
-                    <td className="px-4 py-3">{room.capacity}</td>
-                    <td className="px-4 py-3">{room.building || '-'} {room.floor ? `(Fl ${room.floor})` : ''}</td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs ${room.active ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400' : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'}`}>
-                        {room.active ? 'Active' : 'Offline'}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <Button variant="ghost" size="sm">Edit</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle>Spaces Directory</CardTitle>
+            <CardDescription>Manage bookable rooms across your organization.</CardDescription>
           </div>
-        )}
-      </CardContent>
-    </Card>
+          <Button onClick={openAdd} className="gap-2"><Plus className="h-4 w-4" /> Add Space</Button>
+        </CardHeader>
+        <CardContent>
+          {rooms?.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">No rooms configured yet.</div>
+          ) : (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Name</th>
+                    <th className="px-4 py-3 font-medium">Capacity</th>
+                    <th className="px-4 py-3 font-medium">Buffer</th>
+                    <th className="px-4 py-3 font-medium">Location</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rooms?.map((room) => (
+                    <tr key={room.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium">{room.displayName}</td>
+                      <td className="px-4 py-3">{room.capacity}</td>
+                      <td className="px-4 py-3">{room.bufferMinutes}m</td>
+                      <td className="px-4 py-3">{room.building || "—"}{room.floor ? ` (Fl ${room.floor})` : ""}</td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${room.active ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"}`}>
+                          {room.active ? "Active" : "Offline"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1">
+                          <Button variant="ghost" size="sm" onClick={() => openEdit(room)} className="gap-1">
+                            <Pencil className="h-3.5 w-3.5" /> Edit
+                          </Button>
+                          <Button variant="ghost" size="sm" className="text-destructive gap-1" onClick={() => setDeleteTarget(room)}>
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editingRoom ? "Edit Room" : "Add New Space"}</DialogTitle>
+            <DialogDescription>{editingRoom ? "Update room details below." : "Fill in the details for the new bookable space."}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-2 space-y-2">
+                <Label htmlFor="displayName">Room Name *</Label>
+                <Input id="displayName" value={form.displayName} onChange={e => setForm(f => ({ ...f, displayName: e.target.value }))} required />
+              </div>
+              <div className="col-span-2 space-y-2">
+                <Label htmlFor="mailboxAddress">Mailbox Address *</Label>
+                <Input id="mailboxAddress" type="email" placeholder="room@company.com" value={form.mailboxAddress} onChange={e => setForm(f => ({ ...f, mailboxAddress: e.target.value }))} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="capacity">Capacity *</Label>
+                <Input id="capacity" type="number" min={1} value={form.capacity} onChange={e => setForm(f => ({ ...f, capacity: parseInt(e.target.value) || 1 }))} required />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bufferMinutes">Buffer (minutes)</Label>
+                <Input id="bufferMinutes" type="number" min={0} value={form.bufferMinutes} onChange={e => setForm(f => ({ ...f, bufferMinutes: parseInt(e.target.value) || 0 }))} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="building">Building</Label>
+                <Input id="building" placeholder="e.g. Main Office" value={form.building} onChange={e => setForm(f => ({ ...f, building: e.target.value }))} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="floor">Floor</Label>
+                <Input id="floor" placeholder="e.g. 3" value={form.floor} onChange={e => setForm(f => ({ ...f, floor: e.target.value }))} />
+              </div>
+              <div className="col-span-2 space-y-2">
+                <Label htmlFor="description">Description</Label>
+                <Input id="description" placeholder="Optional description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
+              </div>
+              <div className="col-span-2 flex items-center gap-3">
+                <Switch id="active" checked={form.active} onCheckedChange={v => setForm(f => ({ ...f, active: v }))} />
+                <Label htmlFor="active">Active (visible to users)</Label>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={isSubmitting}>
+                {isSubmitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                {editingRoom ? "Save Changes" : "Create Room"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{deleteTarget?.displayName}"?</AlertDialogTitle>
+            <AlertDialogDescription>This will permanently remove the room and cannot be undone. Existing bookings will remain in the database.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              {deleteRoom.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete Room"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
+type ContactFormData = { name: string; email: string; roomId: string };
+
 function ContactsManager() {
+  const qc = useQueryClient();
   const { data: contacts, isLoading } = useListAdminContacts();
+  const createContact = useCreateAdminContact();
+  const deleteContact = useDeleteAdminContact();
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [form, setForm] = useState<ContactFormData>({ name: "", email: "", roomId: "" });
+  const [deleteTarget, setDeleteTarget] = useState<{ id: number; name: string } | null>(null);
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: getListAdminContactsQueryKey() });
+
+  const handleAdd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createContact.mutateAsync({
+        data: {
+          name: form.name,
+          email: form.email,
+          roomId: form.roomId ? Number(form.roomId) : undefined,
+        },
+      });
+      toast.success("Contact added");
+      invalidate();
+      setDialogOpen(false);
+      setForm({ name: "", email: "", roomId: "" });
+    } catch {
+      toast.error("Failed to add contact");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteContact.mutateAsync({ id: deleteTarget.id });
+      toast.success("Contact removed");
+      invalidate();
+    } catch {
+      toast.error("Failed to remove contact");
+    } finally {
+      setDeleteTarget(null);
+    }
+  };
 
   if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <div>
-          <CardTitle>Admin Contacts</CardTitle>
-          <CardDescription>People who receive notification emails for bookings.</CardDescription>
-        </div>
-        <Button>Add Contact</Button>
-      </CardHeader>
-      <CardContent>
-        {contacts?.length === 0 ? (
-          <div className="text-center py-12 text-muted-foreground">No contacts configured yet.</div>
-        ) : (
-          <div className="border rounded-md">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-muted/50 border-b">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Email</th>
-                  <th className="px-4 py-3 font-medium">Scope</th>
-                  <th className="px-4 py-3 font-medium">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {contacts?.map((contact) => (
-                  <tr key={contact.id} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="px-4 py-3 font-medium">{contact.name}</td>
-                    <td className="px-4 py-3">{contact.email}</td>
-                    <td className="px-4 py-3">{contact.roomId ? `Room ID: ${contact.roomId}` : 'Global'}</td>
-                    <td className="px-4 py-3">
-                      <Button variant="ghost" size="sm" className="text-destructive">Remove</Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+    <>
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <div>
+            <CardTitle>Admin Contacts</CardTitle>
+            <CardDescription>People who receive notification emails for bookings.</CardDescription>
           </div>
-        )}
-      </CardContent>
-    </Card>
+          <Button onClick={() => setDialogOpen(true)} className="gap-2"><Plus className="h-4 w-4" /> Add Contact</Button>
+        </CardHeader>
+        <CardContent>
+          {contacts?.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">No contacts configured yet.</div>
+          ) : (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Name</th>
+                    <th className="px-4 py-3 font-medium">Email</th>
+                    <th className="px-4 py-3 font-medium">Scope</th>
+                    <th className="px-4 py-3 font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {contacts?.map((c) => (
+                    <tr key={c.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium">{c.name}</td>
+                      <td className="px-4 py-3">{c.email}</td>
+                      <td className="px-4 py-3">{c.roomId ? `Room #${c.roomId}` : "Global"}</td>
+                      <td className="px-4 py-3">
+                        <Button variant="ghost" size="sm" className="text-destructive gap-1" onClick={() => setDeleteTarget({ id: c.id, name: c.name })}>
+                          <Trash2 className="h-3.5 w-3.5" /> Remove
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add Admin Contact</DialogTitle>
+            <DialogDescription>This person will receive email notifications for new and cancelled bookings.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAdd} className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="cname">Full Name *</Label>
+              <Input id="cname" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cemail">Email Address *</Label>
+              <Input id="cemail" type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} required />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="croomId">Room ID (leave blank for global)</Label>
+              <Input id="croomId" type="number" placeholder="e.g. 1" value={form.roomId} onChange={e => setForm(f => ({ ...f, roomId: e.target.value }))} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={createContact.isPending}>
+                {createContact.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                Add Contact
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove "{deleteTarget?.name}"?</AlertDialogTitle>
+            <AlertDialogDescription>They will no longer receive booking notification emails.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDelete} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
+              {deleteContact.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Remove"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
 function BrandingManager() {
   const { data: branding, isLoading } = useGetBranding();
   const updateBranding = useUpdateBranding();
-  
-  const [formData, setFormData] = useState({
-    appName: "",
-    primaryColor: "",
-    accentColor1: "",
-    accentColor2: ""
-  });
+
+  const [form, setForm] = useState({ appName: "", primaryColor: "", accentColor1: "", accentColor2: "" });
 
   useEffect(() => {
     if (branding) {
-      setFormData({
-        appName: branding.appName || "",
-        primaryColor: branding.primaryColor || "",
-        accentColor1: branding.accentColor1 || "",
-        accentColor2: branding.accentColor2 || ""
+      setForm({
+        appName: branding.appName ?? "",
+        primaryColor: branding.primaryColor ?? "",
+        accentColor1: branding.accentColor1 ?? "",
+        accentColor2: branding.accentColor2 ?? "",
       });
     }
   }, [branding]);
@@ -237,10 +507,10 @@ function BrandingManager() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await updateBranding.mutateAsync({ data: formData });
-      toast.success("Branding updated successfully");
-      window.location.reload(); // Quick way to re-apply CSS vars
-    } catch (e) {
+      await updateBranding.mutateAsync({ data: form });
+      toast.success("Branding updated — reloading to apply new colors");
+      setTimeout(() => window.location.reload(), 800);
+    } catch {
       toast.error("Failed to update branding");
     }
   };
@@ -252,35 +522,24 @@ function BrandingManager() {
       <form onSubmit={handleSubmit}>
         <CardHeader>
           <CardTitle>Platform Branding</CardTitle>
-          <CardDescription>Customize the look and feel of the booking platform.</CardDescription>
+          <CardDescription>Customize the look and feel. Colors use space-separated HSL values (e.g. "221 83% 53%").</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="appName">Application Name</Label>
-            <Input 
-              id="appName" 
-              value={formData.appName} 
-              onChange={e => setFormData(prev => ({ ...prev, appName: e.target.value }))}
-            />
+            <Input id="appName" value={form.appName} onChange={e => setForm(f => ({ ...f, appName: e.target.value }))} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="primaryColor">Primary Color (HSL)</Label>
-            <Input 
-              id="primaryColor" 
-              placeholder="24 95% 53%" 
-              value={formData.primaryColor} 
-              onChange={e => setFormData(prev => ({ ...prev, primaryColor: e.target.value }))}
-            />
-            <p className="text-xs text-muted-foreground">Format: space-separated HSL values (e.g. "221 83% 53%")</p>
+            <Input id="primaryColor" placeholder="221 83% 53%" value={form.primaryColor} onChange={e => setForm(f => ({ ...f, primaryColor: e.target.value }))} />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="accentColor1">Accent Color (HSL)</Label>
-            <Input 
-              id="accentColor1" 
-              placeholder="45 100% 50%" 
-              value={formData.accentColor1} 
-              onChange={e => setFormData(prev => ({ ...prev, accentColor1: e.target.value }))}
-            />
+            <Label htmlFor="accentColor1">Accent Color 1 (HSL)</Label>
+            <Input id="accentColor1" placeholder="45 100% 50%" value={form.accentColor1} onChange={e => setForm(f => ({ ...f, accentColor1: e.target.value }))} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="accentColor2">Accent Color 2 (HSL)</Label>
+            <Input id="accentColor2" placeholder="160 60% 45%" value={form.accentColor2} onChange={e => setForm(f => ({ ...f, accentColor2: e.target.value }))} />
           </div>
         </CardContent>
         <CardContent>
@@ -297,21 +556,16 @@ function BrandingManager() {
 function SettingsManager() {
   const { data: settings, isLoading } = useGetGlobalSettings();
   const updateSettings = useUpdateGlobalSettings();
-  
-  const [formData, setFormData] = useState({
-    defaultBufferMinutes: 0,
-    bookingWindowDays: 0,
-    minBookingMinutes: 0,
-    maxBookingMinutes: 0
-  });
+
+  const [form, setForm] = useState({ defaultBufferMinutes: 0, bookingWindowDays: 0, minBookingMinutes: 0, maxBookingMinutes: 0 });
 
   useEffect(() => {
     if (settings) {
-      setFormData({
+      setForm({
         defaultBufferMinutes: settings.defaultBufferMinutes,
         bookingWindowDays: settings.bookingWindowDays,
         minBookingMinutes: settings.minBookingMinutes,
-        maxBookingMinutes: settings.maxBookingMinutes
+        maxBookingMinutes: settings.maxBookingMinutes,
       });
     }
   }, [settings]);
@@ -319,9 +573,9 @@ function SettingsManager() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await updateSettings.mutateAsync({ data: formData });
-      toast.success("Settings updated successfully");
-    } catch (e) {
+      await updateSettings.mutateAsync({ data: form });
+      toast.success("Settings updated");
+    } catch {
       toast.error("Failed to update settings");
     }
   };
@@ -333,46 +587,27 @@ function SettingsManager() {
       <form onSubmit={handleSubmit}>
         <CardHeader>
           <CardTitle>Global Settings</CardTitle>
-          <CardDescription>Configure global booking rules.</CardDescription>
+          <CardDescription>Configure booking rules that apply across all rooms.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="buffer">Default Buffer (Minutes)</Label>
-              <Input 
-                id="buffer" 
-                type="number"
-                value={formData.defaultBufferMinutes} 
-                onChange={e => setFormData(prev => ({ ...prev, defaultBufferMinutes: parseInt(e.target.value) || 0 }))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="window">Booking Window (Days ahead)</Label>
-              <Input 
-                id="window" 
-                type="number"
-                value={formData.bookingWindowDays} 
-                onChange={e => setFormData(prev => ({ ...prev, bookingWindowDays: parseInt(e.target.value) || 0 }))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="min">Min Booking (Minutes)</Label>
-              <Input 
-                id="min" 
-                type="number"
-                value={formData.minBookingMinutes} 
-                onChange={e => setFormData(prev => ({ ...prev, minBookingMinutes: parseInt(e.target.value) || 0 }))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="max">Max Booking (Minutes)</Label>
-              <Input 
-                id="max" 
-                type="number"
-                value={formData.maxBookingMinutes} 
-                onChange={e => setFormData(prev => ({ ...prev, maxBookingMinutes: parseInt(e.target.value) || 0 }))}
-              />
-            </div>
+            {[
+              { id: "buffer", label: "Default Buffer (minutes)", key: "defaultBufferMinutes" as const },
+              { id: "window", label: "Booking Window (days ahead)", key: "bookingWindowDays" as const },
+              { id: "min", label: "Min Booking Length (minutes)", key: "minBookingMinutes" as const },
+              { id: "max", label: "Max Booking Length (minutes)", key: "maxBookingMinutes" as const },
+            ].map(({ id, label, key }) => (
+              <div key={id} className="space-y-2">
+                <Label htmlFor={id}>{label}</Label>
+                <Input
+                  id={id}
+                  type="number"
+                  min={0}
+                  value={form[key]}
+                  onChange={e => setForm(f => ({ ...f, [key]: parseInt(e.target.value) || 0 }))}
+                />
+              </div>
+            ))}
           </div>
         </CardContent>
         <CardContent>

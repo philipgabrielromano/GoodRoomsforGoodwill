@@ -409,6 +409,10 @@ importers:
         version: 3.25.76
 
   artifacts/room-booking:
+    dependencies:
+      '@azure/msal-browser':
+        specifier: ^5.11.0
+        version: 5.11.0
     devDependencies:
       '@hookform/resolvers':
         specifier: ^3.10.0
