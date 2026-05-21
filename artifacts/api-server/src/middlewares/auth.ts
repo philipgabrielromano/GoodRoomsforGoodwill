@@ -16,10 +16,8 @@ export interface AuthUser {
   company?: string | null;
 }
 
-declare module "express-serve-static-core" {
-  interface Request {
-    user?: AuthUser;
-  }
+export interface AuthRequest extends Request {
+  user?: AuthUser;
 }
 
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
@@ -31,7 +29,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const token = authHeader.slice(7);
   try {
     const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
-    req.user = decoded;
+    (req as AuthRequest).user = decoded;
     next();
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
@@ -39,7 +37,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
-  if (!req.user?.isAdmin) {
+  if (!(req as AuthRequest).user?.isAdmin) {
     res.status(403).json({ error: "Forbidden: admin access required" });
     return;
   }

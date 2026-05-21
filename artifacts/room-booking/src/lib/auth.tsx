@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
-import { useGetMe, CurrentUser } from "@workspace/api-client-react";
+import { useGetMe, getGetMeQueryKey, CurrentUser } from "@workspace/api-client-react";
 import { setAuthTokenGetter } from "@workspace/api-client-react";
 
 interface AuthContextType {
@@ -21,6 +21,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const { data: user, isLoading: isUserLoading, refetch } = useGetMe({
     query: {
+      queryKey: getGetMeQueryKey(),
       enabled: !!token,
       retry: false,
     }

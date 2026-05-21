@@ -9,7 +9,7 @@ import {
   ValidateMsTokenResponse,
   GetMeResponse,
 } from "@workspace/api-zod";
-import { requireAuth, signToken, type AuthUser } from "../middlewares/auth";
+import { requireAuth, signToken, type AuthUser, type AuthRequest } from "../middlewares/auth";
 import { logger } from "../lib/logger";
 
 const router = Router();
@@ -175,7 +175,7 @@ router.post("/auth/ms-validate", async (req, res): Promise<void> => {
 
 // GET /auth/me — Get current user
 router.get("/auth/me", requireAuth, async (req, res): Promise<void> => {
-  const user = req.user!;
+  const user = (req as AuthRequest).user!;
 
   const currentUser = GetMeResponse.parse({
     id: user.id,

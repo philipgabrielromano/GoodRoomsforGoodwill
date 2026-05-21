@@ -7,7 +7,8 @@ import {
   useGetRoomStats,
   useCreateBooking,
   getGetRoomQueryKey,
-  getGetRoomAvailabilityQueryKey
+  getGetRoomAvailabilityQueryKey,
+  getGetRoomStatsQueryKey,
 } from "@workspace/api-client-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -72,7 +73,8 @@ export default function RoomDetail() {
 
   const { data: stats } = useGetRoomStats(roomId, {
     query: {
-      enabled: !!roomId && !!user
+      queryKey: getGetRoomStatsQueryKey(roomId),
+      enabled: !!roomId && !!user,
     }
   });
 

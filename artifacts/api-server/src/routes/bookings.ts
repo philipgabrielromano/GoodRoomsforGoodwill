@@ -9,7 +9,7 @@ import {
   ListUpcomingBookingsResponse,
   GetBookingResponse,
 } from "@workspace/api-zod";
-import { requireAuth } from "../middlewares/auth";
+import { requireAuth, type AuthRequest } from "../middlewares/auth";
 import { createRoomEvent, deleteRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents } from "../lib/graph";
 
 const router = Router();
@@ -64,7 +64,7 @@ async function sendBookingNotifications(
 
 // GET /bookings — User's own bookings
 router.get("/bookings", requireAuth, async (req, res): Promise<void> => {
-  const user = req.user!;
+  const user = (req as AuthRequest).user!;
 
   const userBookings = await db.select().from(bookingsTable).where(
     eq(bookingsTable.bookedByEmail, user.email),
@@ -83,7 +83,7 @@ router.get("/bookings", requireAuth, async (req, res): Promise<void> => {
 
 // GET /bookings/upcoming — Upcoming bookings for the user (must be before /:id)
 router.get("/bookings/upcoming", requireAuth, async (req, res): Promise<void> => {
-  const user = req.user!;
+  const user = (req as AuthRequest).user!;
   const now = new Date();
   const weekLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -108,7 +108,7 @@ router.get("/bookings/upcoming", requireAuth, async (req, res): Promise<void> =>
 
 // POST /bookings — Create a booking
 router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
-  const user = req.user!;
+  const user = (req as AuthRequest).user!;
   const parsed = CreateBookingBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -291,7 +291,7 @@ router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const user = req.user!;
+  const user = (req as AuthRequest).user!;
   const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
 
   if (!booking) {
@@ -319,7 +319,7 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const user = req.user!;
+  const user = (req as AuthRequest).user!;
   const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
 
   if (!booking) {

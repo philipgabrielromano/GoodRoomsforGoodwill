@@ -18,7 +18,8 @@ export default function Bookings() {
   
   const { data: bookings, isLoading: bookingsLoading } = useListBookings({
     query: {
-      enabled: !!user
+      queryKey: getListBookingsQueryKey(),
+      enabled: !!user,
     }
   });
 
