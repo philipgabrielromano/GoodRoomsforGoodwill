@@ -1,0 +1,94 @@
+import { ReactNode } from "react";
+import { Link, useLocation } from "wouter";
+import { useAuth } from "@/lib/auth";
+import { useGetBranding } from "@workspace/api-client-react";
+import { Button } from "@/components/ui/button";
+import { MapPin, CalendarDays, LogOut, Settings, User } from "lucide-react";
+
+export function Layout({ children }: { children: ReactNode }) {
+  const { user, logout } = useAuth();
+  const [location, setLocation] = useLocation();
+  const { data: branding } = useGetBranding();
+
+  const appName = branding?.appName || "RoomBooking";
+
+  return (
+    <div className="min-h-[100dvh] flex flex-col bg-background">
+      <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <div className="container flex h-16 items-center justify-between mx-auto px-4 md:px-6">
+          <div className="flex items-center gap-6">
+            <Link href="/" className="flex items-center gap-2 transition-opacity hover:opacity-80">
+              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-primary-foreground font-bold font-mono tracking-tighter">
+                {appName.substring(0, 2).toUpperCase()}
+              </div>
+              <span className="font-bold tracking-tight text-lg hidden sm:inline-block">
+                {appName}
+              </span>
+            </Link>
+
+            {user && (
+              <nav className="flex items-center gap-1 md:gap-2">
+                <Button
+                  variant={location === "/" ? "secondary" : "ghost"}
+                  size="sm"
+                  className="gap-2"
+                  onClick={() => setLocation("/")}
+                >
+                  <MapPin className="h-4 w-4" />
+                  <span className="hidden sm:inline">Rooms</span>
+                </Button>
+                <Button
+                  variant={location.startsWith("/bookings") ? "secondary" : "ghost"}
+                  size="sm"
+                  className="gap-2"
+                  onClick={() => setLocation("/bookings")}
+                >
+                  <CalendarDays className="h-4 w-4" />
+                  <span className="hidden sm:inline">My Bookings</span>
+                </Button>
+                {user.isAdmin && (
+                  <Button
+                    variant={location.startsWith("/admin") ? "secondary" : "ghost"}
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => setLocation("/admin")}
+                  >
+                    <Settings className="h-4 w-4" />
+                    <span className="hidden sm:inline">Admin</span>
+                  </Button>
+                )}
+              </nav>
+            )}
+          </div>
+
+          <div className="flex items-center gap-4">
+            {user ? (
+              <div className="flex items-center gap-4">
+                <div className="hidden md:flex flex-col items-end text-sm">
+                  <span className="font-medium leading-none">{user.name}</span>
+                  <span className="text-muted-foreground text-xs">{user.email}</span>
+                </div>
+                <Button variant="outline" size="icon" onClick={() => logout()} title="Logout">
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button variant="ghost" onClick={() => setLocation("/login")}>
+                  Log in
+                </Button>
+                <Button onClick={() => setLocation("/register")}>
+                  Sign up
+                </Button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 container mx-auto px-4 md:px-6 py-8">
+        {children}
+      </main>
+    </div>
+  );
+}

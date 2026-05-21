@@ -1,0 +1,322 @@
+import { useState, useEffect } from "react";
+import { useLocation, useParams } from "wouter";
+import { useAuth } from "@/lib/auth";
+import { 
+  useGetRoom, 
+  useGetRoomAvailability, 
+  useGetRoomStats,
+  useCreateBooking,
+  getGetRoomQueryKey,
+  getGetRoomAvailabilityQueryKey
+} from "@workspace/api-client-react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2 } from "lucide-react";
+import { format, parseISO } from "date-fns";
+import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
+
+const SETUP_OPTIONS = [
+  { value: "boardroom", label: "Boardroom" },
+  { value: "classroom", label: "Classroom" },
+  { value: "u-shape", label: "U-Shape" },
+  { value: "theatre", label: "Theatre" },
+  { value: "hollow-square", label: "Hollow Square" },
+  { value: "reception", label: "Reception" },
+  { value: "workshop", label: "Workshop" }
+];
+
+export default function RoomDetail() {
+  const { user, isLoading: authLoading } = useAuth();
+  const [location, setLocation] = useLocation();
+  const params = useParams();
+  const roomId = parseInt(params.id || "0", 10);
+  const queryClient = useQueryClient();
+
+  const [selectedDate, setSelectedDate] = useState<Date>(new Date());
+  
+  // Booking form state
+  const [title, setTitle] = useState("");
+  const [seatsNeeded, setSeatsNeeded] = useState("");
+  const [setupConfig, setSetupConfig] = useState("");
+  const [notes, setNotes] = useState("");
+  const [startTime, setStartTime] = useState<string | null>(null);
+  const [endTime, setEndTime] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      setLocation("/login");
+    }
+  }, [user, authLoading, setLocation]);
+
+  const { data: room, isLoading: roomLoading } = useGetRoom(roomId, {
+    query: {
+      enabled: !!roomId && !!user,
+      queryKey: getGetRoomQueryKey(roomId)
+    }
+  });
+
+  const dateStr = format(selectedDate, "yyyy-MM-dd");
+  const { data: availability, isLoading: availabilityLoading } = useGetRoomAvailability({ roomId, date: dateStr }, {
+    query: {
+      enabled: !!roomId && !!user,
+      queryKey: getGetRoomAvailabilityQueryKey({ roomId, date: dateStr })
+    }
+  });
+
+  const { data: stats } = useGetRoomStats(roomId, {
+    query: {
+      enabled: !!roomId && !!user
+    }
+  });
+
+  const createBooking = useCreateBooking();
+
+  const handleBook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!startTime || !endTime) {
+      toast.error("Please select a start and end time.");
+      return;
+    }
+    
+    try {
+      await createBooking.mutateAsync({
+        data: {
+          roomId,
+          title,
+          seatsNeeded: parseInt(seatsNeeded, 10),
+          setupConfig,
+          startAt: startTime,
+          endAt: endTime,
+          notes: notes || undefined
+        }
+      });
+      
+      toast.success("Booking confirmed!", { description: `You have booked ${room?.displayName}.` });
+      queryClient.invalidateQueries({ queryKey: getGetRoomAvailabilityQueryKey({ roomId, date: dateStr }) });
+      setLocation("/bookings");
+    } catch (error) {
+      toast.error("Failed to book room.", { description: "The room might no longer be available." });
+    }
+  };
+
+  const handleSlotClick = (slot: any) => {
+    if (!slot.available) return;
+    
+    if (!startTime) {
+      setStartTime(slot.start);
+      setEndTime(slot.end);
+    } else if (startTime && !endTime) {
+       // logic for expanding selection could go here, for simplicity we just reset or select single slot
+       setStartTime(slot.start);
+       setEndTime(slot.end);
+    } else {
+      setStartTime(slot.start);
+      setEndTime(slot.end);
+    }
+  };
+
+  if (authLoading || roomLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
+  if (!user || !room) return null;
+
+  return (
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-5xl mx-auto">
+      <Button variant="ghost" className="mb-2 -ml-4" onClick={() => setLocation("/")}>
+        <ArrowLeft className="h-4 w-4 mr-2" /> Back to Spaces
+      </Button>
+
+      <div className="flex flex-col md:flex-row gap-6">
+        <div className="flex-1 space-y-6">
+          <div>
+            <div className="flex items-center gap-3">
+              <h1 className="text-3xl font-bold tracking-tight">{room.displayName}</h1>
+              <Badge variant={room.active ? "default" : "secondary"}>
+                {room.active ? "Available" : "Offline"}
+              </Badge>
+            </div>
+            <p className="text-muted-foreground mt-2">{room.description || "No description provided."}</p>
+          </div>
+
+          <div className="flex flex-wrap gap-4 text-sm">
+            <div className="flex items-center gap-2 bg-muted/50 px-3 py-1.5 rounded-md">
+              <Users className="h-4 w-4 text-primary" />
+              <span className="font-medium">{room.capacity} seats</span>
+            </div>
+            {room.building && (
+              <div className="flex items-center gap-2 bg-muted/50 px-3 py-1.5 rounded-md">
+                <Building className="h-4 w-4 text-primary" />
+                <span className="font-medium">{room.building}</span>
+              </div>
+            )}
+            {room.floor && (
+              <div className="flex items-center gap-2 bg-muted/50 px-3 py-1.5 rounded-md">
+                <Layers className="h-4 w-4 text-primary" />
+                <span className="font-medium">Floor {room.floor}</span>
+              </div>
+            )}
+          </div>
+
+          {stats && (
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 pt-4 border-t">
+              <div>
+                <p className="text-xs text-muted-foreground uppercase tracking-wider">Bookings (Month)</p>
+                <p className="text-xl font-semibold mt-1">{stats.bookingsThisMonth}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground uppercase tracking-wider">Avg Duration</p>
+                <p className="text-xl font-semibold mt-1">{stats.averageDurationMinutes}m</p>
+              </div>
+            </div>
+          )}
+          
+          <Card className="border-border/50">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <CalendarIcon className="h-5 w-5 text-primary" /> Select Date & Time
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-col md:flex-row gap-8">
+                <div className="w-full md:w-auto flex justify-center">
+                  <Calendar
+                    mode="single"
+                    selected={selectedDate}
+                    onSelect={(date) => date && setSelectedDate(date)}
+                    className="border rounded-md"
+                    disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
+                  />
+                </div>
+                
+                <div className="flex-1 space-y-4">
+                  <h3 className="font-medium flex items-center gap-2">
+                    <Clock className="h-4 w-4" /> Availability for {format(selectedDate, "MMM d, yyyy")}
+                  </h3>
+                  
+                  {availabilityLoading ? (
+                    <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+                  ) : availability?.slots.length === 0 ? (
+                    <div className="text-center py-8 bg-muted/30 rounded-md border border-dashed">
+                      <p className="text-muted-foreground text-sm">No slots available on this date.</p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                      {availability?.slots.map((slot, i) => {
+                        const isSelected = startTime === slot.start && endTime === slot.end;
+                        return (
+                          <button
+                            key={i}
+                            type="button"
+                            disabled={!slot.available}
+                            onClick={() => handleSlotClick(slot)}
+                            className={`
+                              text-xs py-2 px-1 rounded-md border transition-all
+                              ${!slot.available ? "bg-muted text-muted-foreground/50 cursor-not-allowed opacity-50" : 
+                                isSelected ? "bg-primary text-primary-foreground border-primary shadow-sm" : 
+                                "hover:border-primary/50 hover:bg-primary/5 border-border bg-card"}
+                            `}
+                          >
+                            {format(parseISO(slot.start), "HH:mm")}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {startTime && endTime && (
+                    <div className="mt-4 p-3 bg-primary/10 border border-primary/20 rounded-md flex items-start gap-3">
+                      <Check className="h-5 w-5 text-primary shrink-0 mt-0.5" />
+                      <div>
+                        <p className="text-sm font-medium text-primary">Selected Time</p>
+                        <p className="text-sm">
+                          {format(parseISO(startTime), "h:mm a")} - {format(parseISO(endTime), "h:mm a")}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="w-full md:w-80 shrink-0">
+          <Card className="sticky top-24 border-primary/20 shadow-md">
+            <form onSubmit={handleBook}>
+              <CardHeader className="bg-muted/30 pb-4 border-b">
+                <CardTitle>Book Space</CardTitle>
+                <CardDescription>Complete details to confirm your reservation.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-4">
+                <div className="space-y-2">
+                  <Label htmlFor="title">Meeting Title *</Label>
+                  <Input 
+                    id="title" 
+                    placeholder="Q3 Planning" 
+                    value={title} 
+                    onChange={e => setTitle(e.target.value)} 
+                    required 
+                  />
+                </div>
+                
+                <div className="space-y-2">
+                  <Label htmlFor="seats">Seats Needed *</Label>
+                  <Input 
+                    id="seats" 
+                    type="number" 
+                    min="1" 
+                    max={room.capacity}
+                    placeholder={`Max ${room.capacity}`}
+                    value={seatsNeeded} 
+                    onChange={e => setSeatsNeeded(e.target.value)} 
+                    required 
+                  />
+                </div>
+                
+                <div className="space-y-2">
+                  <Label htmlFor="setup">Room Setup *</Label>
+                  <Select value={setupConfig} onValueChange={setSetupConfig} required>
+                    <SelectTrigger id="setup">
+                      <SelectValue placeholder="Select layout" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {room.setupOptions.map(opt => {
+                        const option = SETUP_OPTIONS.find(o => o.value === opt) || { value: opt, label: opt };
+                        return <SelectItem key={opt} value={option.value}>{option.label}</SelectItem>;
+                      })}
+                    </SelectContent>
+                  </Select>
+                </div>
+                
+                <div className="space-y-2">
+                  <Label htmlFor="notes">Notes (Optional)</Label>
+                  <Textarea 
+                    id="notes" 
+                    placeholder="Any special requirements..." 
+                    value={notes} 
+                    onChange={e => setNotes(e.target.value)}
+                    className="resize-none h-20"
+                  />
+                </div>
+              </CardContent>
+              <CardFooter className="bg-muted/30 border-t pt-4">
+                <Button 
+                  type="submit" 
+                  className="w-full font-medium" 
+                  disabled={!startTime || !endTime || createBooking.isPending || !room.active}
+                >
+                  {createBooking.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  Confirm Booking
+                </Button>
+              </CardFooter>
+            </form>
+          </Card>
+        </div>
+      </div>
+    </div>
+  );
+}

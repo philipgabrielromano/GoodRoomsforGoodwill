@@ -1,0 +1,191 @@
+import { ClientSecretCredential } from "@azure/identity";
+import { logger } from "./logger";
+
+const tenantId = process.env.MS_TENANT_ID;
+const clientId = process.env.MS_CLIENT_ID;
+const clientSecret = process.env.MS_CLIENT_SECRET;
+const senderEmail = process.env.MS_SENDER_EMAIL;
+
+let credential: ClientSecretCredential | null = null;
+
+function isConfigured(): boolean {
+  return !!(tenantId && clientId && clientSecret);
+}
+
+function getCredential(): ClientSecretCredential {
+  if (!credential) {
+    if (!tenantId || !clientId || !clientSecret) {
+      throw new Error("Microsoft 365 credentials not configured. Set MS_TENANT_ID, MS_CLIENT_ID, and MS_CLIENT_SECRET.");
+    }
+    credential = new ClientSecretCredential(tenantId, clientId, clientSecret);
+  }
+  return credential;
+}
+
+async function getToken(): Promise<string> {
+  const cred = getCredential();
+  const tokenResponse = await cred.getToken("https://graph.microsoft.com/.default");
+  return tokenResponse.token;
+}
+
+async function graphRequest<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const token = await getToken();
+  const response = await fetch(`https://graph.microsoft.com/v1.0${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Graph API ${method} ${path} failed: ${response.status} ${text}`);
+  }
+
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export interface GraphEvent {
+  id: string;
+  subject: string;
+  start: { dateTime: string; timeZone: string };
+  end: { dateTime: string; timeZone: string };
+}
+
+export interface GraphCalendarView {
+  value: GraphEvent[];
+}
+
+/**
+ * Get calendar events for a room mailbox between start and end (UTC ISO strings).
+ */
+export async function getRoomCalendarEvents(
+  mailboxAddress: string,
+  startDateTime: string,
+  endDateTime: string,
+): Promise<GraphEvent[]> {
+  if (!isConfigured()) {
+    logger.warn("M365 not configured — returning empty calendar");
+    return [];
+  }
+
+  try {
+    const params = new URLSearchParams({
+      startDateTime,
+      endDateTime,
+      "$select": "id,subject,start,end",
+      "$top": "100",
+    });
+
+    const result = await graphRequest<GraphCalendarView>(
+      "GET",
+      `/users/${encodeURIComponent(mailboxAddress)}/calendarView?${params}`,
+    );
+    return result.value ?? [];
+  } catch (err) {
+    logger.error({ err, mailboxAddress }, "Failed to fetch room calendar events");
+    return [];
+  }
+}
+
+/**
+ * Create a calendar event directly on the room's mailbox calendar.
+ * Returns the created event ID, or null on failure.
+ */
+export async function createRoomEvent(
+  mailboxAddress: string,
+  subject: string,
+  startDateTime: string,
+  endDateTime: string,
+  organizerName: string,
+  organizerEmail: string,
+  body: string,
+): Promise<string | null> {
+  if (!isConfigured()) {
+    logger.warn("M365 not configured — skipping event creation");
+    return null;
+  }
+
+  try {
+    const event = await graphRequest<GraphEvent>(
+      "POST",
+      `/users/${encodeURIComponent(mailboxAddress)}/calendar/events`,
+      {
+        subject,
+        start: { dateTime: startDateTime, timeZone: "UTC" },
+        end: { dateTime: endDateTime, timeZone: "UTC" },
+        body: { contentType: "text", content: body },
+        organizer: {
+          emailAddress: { name: organizerName, address: organizerEmail },
+        },
+        showAs: "busy",
+        isReminderOn: false,
+      },
+    );
+    return event.id;
+  } catch (err) {
+    logger.error({ err, mailboxAddress }, "Failed to create room calendar event");
+    return null;
+  }
+}
+
+/**
+ * Delete a calendar event from the room's mailbox.
+ */
+export async function deleteRoomEvent(
+  mailboxAddress: string,
+  eventId: string,
+): Promise<void> {
+  if (!isConfigured()) return;
+
+  try {
+    await graphRequest<void>(
+      "DELETE",
+      `/users/${encodeURIComponent(mailboxAddress)}/calendar/events/${eventId}`,
+    );
+  } catch (err) {
+    logger.error({ err, mailboxAddress, eventId }, "Failed to delete room calendar event");
+  }
+}
+
+/**
+ * Send a notification email via Graph sendMail.
+ * Requires MS_SENDER_EMAIL to be configured.
+ */
+export async function sendNotificationEmail(
+  toName: string,
+  toEmail: string,
+  subject: string,
+  content: string,
+): Promise<void> {
+  if (!isConfigured() || !senderEmail) {
+    logger.info({ toEmail, subject }, "M365 not configured — skipping notification email");
+    return;
+  }
+
+  try {
+    await graphRequest<void>(
+      "POST",
+      `/users/${encodeURIComponent(senderEmail)}/sendMail`,
+      {
+        message: {
+          subject,
+          body: { contentType: "text", content },
+          toRecipients: [
+            { emailAddress: { name: toName, address: toEmail } },
+          ],
+        },
+        saveToSentItems: false,
+      },
+    );
+  } catch (err) {
+    logger.error({ err, toEmail, subject }, "Failed to send notification email");
+  }
+}

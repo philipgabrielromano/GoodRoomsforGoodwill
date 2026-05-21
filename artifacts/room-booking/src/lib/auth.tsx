@@ -1,0 +1,61 @@
+import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { useGetMe, CurrentUser } from "@workspace/api-client-react";
+import { setAuthTokenGetter } from "@workspace/api-client-react";
+
+interface AuthContextType {
+  token: string | null;
+  user: CurrentUser | null;
+  isLoading: boolean;
+  login: (token: string) => void;
+  logout: () => void;
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem("token"));
+  
+  useEffect(() => {
+    setAuthTokenGetter(() => localStorage.getItem("token"));
+  }, []);
+
+  const { data: user, isLoading: isUserLoading, refetch } = useGetMe({
+    query: {
+      enabled: !!token,
+      retry: false,
+    }
+  });
+
+  const login = (newToken: string) => {
+    localStorage.setItem("token", newToken);
+    setToken(newToken);
+    refetch();
+  };
+
+  const logout = () => {
+    localStorage.removeItem("token");
+    setToken(null);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        token,
+        user: user ?? null,
+        isLoading: isUserLoading,
+        login,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  }
+  return context;
+}

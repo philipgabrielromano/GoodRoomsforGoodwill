@@ -1,0 +1,26 @@
+import { pgTable, serial, text, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod/v4";
+
+export const bookingsTable = pgTable("bookings", {
+  id: serial("id").primaryKey(),
+  roomId: integer("room_id").notNull(),
+  userId: integer("user_id"),
+  bookedByName: text("booked_by_name").notNull(),
+  bookedByEmail: text("booked_by_email").notNull(),
+  isTenantUser: boolean("is_tenant_user").notNull().default(false),
+  title: text("title").notNull(),
+  startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+  endAt: timestamp("end_at", { withTimezone: true }).notNull(),
+  seatsNeeded: integer("seats_needed").notNull().default(1),
+  setupConfig: text("setup_config").notNull().default("boardroom"),
+  notes: text("notes"),
+  status: text("status").notNull().default("confirmed"),
+  m365EventId: text("m365_event_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
+});
+
+export const insertBookingSchema = createInsertSchema(bookingsTable).omit({ id: true, createdAt: true, updatedAt: true });
+export type InsertBooking = z.infer<typeof insertBookingSchema>;
+export type Booking = typeof bookingsTable.$inferSelect;

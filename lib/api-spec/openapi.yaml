@@ -1,22 +1,31 @@
 openapi: 3.1.0
 info:
-  # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Conference Room Booking Platform API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: auth
+    description: Authentication
+  - name: rooms
+    description: Room resources
+  - name: bookings
+    description: Bookings
+  - name: admin
+    description: Admin operations
+  - name: settings
+    description: App settings
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,7 +33,530 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  # ─── Auth ────────────────────────────────────────────────────────────────────
+
+  /auth/register:
+    post:
+      operationId: registerUser
+      tags: [auth]
+      summary: Register a non-tenant user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserRegistration"
+      responses:
+        "201":
+          description: User created and session token returned
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "409":
+          description: Email already registered
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      tags: [auth]
+      summary: Login a non-tenant user by email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserLogin"
+      responses:
+        "200":
+          description: Session token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+        "401":
+          description: Invalid credentials
+
+  /auth/ms-validate:
+    post:
+      operationId: validateMsToken
+      tags: [auth]
+      summary: Validate a Microsoft SSO token and get a session token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MsTokenInput"
+      responses:
+        "200":
+          description: Session token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthResponse"
+
+  /auth/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      summary: Get current user info
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUser"
+        "401":
+          description: Unauthorized
+
+  # ─── Rooms ───────────────────────────────────────────────────────────────────
+
+  /rooms:
+    get:
+      operationId: listRooms
+      tags: [rooms]
+      summary: List all active rooms
+      responses:
+        "200":
+          description: List of rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Room"
+
+  /rooms/search:
+    get:
+      operationId: searchRooms
+      tags: [rooms]
+      summary: Search rooms by name or mailbox address
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Matching rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Room"
+
+  /rooms/{id}:
+    get:
+      operationId: getRoom
+      tags: [rooms]
+      summary: Get a single room
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Room detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+        "404":
+          description: Not found
+
+  /rooms/availability:
+    get:
+      operationId: getRoomAvailability
+      tags: [rooms]
+      summary: Get free/busy slots for a room on a given date
+      parameters:
+        - name: roomId
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+            description: ISO date string (YYYY-MM-DD)
+      responses:
+        "200":
+          description: Availability slots
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomAvailability"
+        "404":
+          description: Not found
+
+  /rooms/{id}/stats:
+    get:
+      operationId: getRoomStats
+      tags: [rooms]
+      summary: Booking stats for a room
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Room stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoomStats"
+
+  # ─── Bookings ────────────────────────────────────────────────────────────────
+
+  /bookings:
+    get:
+      operationId: listBookings
+      tags: [bookings]
+      summary: List bookings for the current user
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: List of bookings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Booking"
+    post:
+      operationId: createBooking
+      tags: [bookings]
+      summary: Create a new booking
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingInput"
+      responses:
+        "201":
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "409":
+          description: Slot unavailable or conflicts with buffer time
+
+  /bookings/upcoming:
+    get:
+      operationId: listUpcomingBookings
+      tags: [bookings]
+      summary: Upcoming bookings for the current user (next 7 days)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Upcoming bookings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Booking"
+
+  /bookings/{id}:
+    get:
+      operationId: getBooking
+      tags: [bookings]
+      summary: Get a specific booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Booking detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "404":
+          description: Not found
+    delete:
+      operationId: cancelBooking
+      tags: [bookings]
+      summary: Cancel a booking
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Cancelled
+        "404":
+          description: Not found
+
+  # ─── Admin ───────────────────────────────────────────────────────────────────
+
+  /admin/dashboard:
+    get:
+      operationId: getAdminDashboard
+      tags: [admin]
+      summary: Admin dashboard summary statistics
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminDashboard"
+
+  /admin/rooms:
+    get:
+      operationId: listAdminRooms
+      tags: [admin]
+      summary: List all rooms (including inactive)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: All rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Room"
+    post:
+      operationId: createAdminRoom
+      tags: [admin]
+      summary: Create a new room
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomInput"
+      responses:
+        "201":
+          description: Room created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+
+  /admin/rooms/{id}:
+    put:
+      operationId: updateAdminRoom
+      tags: [admin]
+      summary: Update a room
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoomUpdate"
+      responses:
+        "200":
+          description: Updated room
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Room"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteAdminRoom
+      tags: [admin]
+      summary: Delete a room
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /admin/contacts:
+    get:
+      operationId: listAdminContacts
+      tags: [admin]
+      summary: List admin notification contacts
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Contacts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AdminContact"
+    post:
+      operationId: createAdminContact
+      tags: [admin]
+      summary: Add an admin notification contact
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminContactInput"
+      responses:
+        "201":
+          description: Contact created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminContact"
+
+  /admin/contacts/{id}:
+    delete:
+      operationId: deleteAdminContact
+      tags: [admin]
+      summary: Remove an admin notification contact
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /admin/branding:
+    get:
+      operationId: getBranding
+      tags: [admin]
+      summary: Get branding configuration
+      responses:
+        "200":
+          description: Branding config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branding"
+    put:
+      operationId: updateBranding
+      tags: [admin]
+      summary: Update branding configuration
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BrandingUpdate"
+      responses:
+        "200":
+          description: Updated branding
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Branding"
+
+  /admin/settings:
+    get:
+      operationId: getGlobalSettings
+      tags: [settings]
+      summary: Get global settings (default buffer time, etc.)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalSettings"
+    put:
+      operationId: updateGlobalSettings
+      tags: [settings]
+      summary: Update global settings
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GlobalSettingsUpdate"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GlobalSettings"
+
+  /admin/users:
+    get:
+      operationId: listAdminUsers
+      tags: [admin]
+      summary: List non-tenant registered users
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LocalUser"
+
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
   schemas:
     HealthStatus:
       type: object
@@ -34,3 +566,381 @@ components:
       required:
         - status
 
+    # ─── Auth ─────────────────────────────────────────────────────────────────
+
+    UserRegistration:
+      type: object
+      required: [name, email, company]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        company:
+          type: string
+        phone:
+          type: ["string", "null"]
+
+    UserLogin:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    MsTokenInput:
+      type: object
+      required: [accessToken]
+      properties:
+        accessToken:
+          type: string
+
+    AuthResponse:
+      type: object
+      required: [token, user]
+      properties:
+        token:
+          type: string
+        user:
+          $ref: "#/components/schemas/CurrentUser"
+
+    CurrentUser:
+      type: object
+      required: [id, name, email, isAdmin, isTenantUser]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        isAdmin:
+          type: boolean
+        isTenantUser:
+          type: boolean
+        company:
+          type: ["string", "null"]
+
+    LocalUser:
+      type: object
+      required: [id, name, email, company, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        company:
+          type: string
+        phone:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    # ─── Rooms ────────────────────────────────────────────────────────────────
+
+    Room:
+      type: object
+      required: [id, displayName, mailboxAddress, capacity, bufferMinutes, active, setupOptions]
+      properties:
+        id:
+          type: integer
+        displayName:
+          type: string
+        mailboxAddress:
+          type: string
+        capacity:
+          type: integer
+        bufferMinutes:
+          type: integer
+          description: Minutes of buffer time after each booking
+        active:
+          type: boolean
+        floor:
+          type: ["string", "null"]
+        building:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        setupOptions:
+          type: array
+          items:
+            type: string
+
+    RoomInput:
+      type: object
+      required: [displayName, mailboxAddress, capacity]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+        mailboxAddress:
+          type: string
+          minLength: 1
+        capacity:
+          type: integer
+          minimum: 1
+        bufferMinutes:
+          type: integer
+          minimum: 0
+        active:
+          type: boolean
+        floor:
+          type: ["string", "null"]
+        building:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        setupOptions:
+          type: array
+          items:
+            type: string
+
+    RoomUpdate:
+      type: object
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+        mailboxAddress:
+          type: string
+        capacity:
+          type: integer
+          minimum: 1
+        bufferMinutes:
+          type: integer
+          minimum: 0
+        active:
+          type: boolean
+        floor:
+          type: ["string", "null"]
+        building:
+          type: ["string", "null"]
+        description:
+          type: ["string", "null"]
+        setupOptions:
+          type: array
+          items:
+            type: string
+
+    TimeSlot:
+      type: object
+      required: [start, end, available]
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        available:
+          type: boolean
+        bookingId:
+          type: ["integer", "null"]
+
+    RoomAvailability:
+      type: object
+      required: [roomId, date, bufferMinutes, slots]
+      properties:
+        roomId:
+          type: integer
+        date:
+          type: string
+          format: date
+        bufferMinutes:
+          type: integer
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimeSlot"
+
+    RoomStats:
+      type: object
+      required: [roomId, totalBookings, bookingsThisMonth, averageDurationMinutes, peakHour]
+      properties:
+        roomId:
+          type: integer
+        totalBookings:
+          type: integer
+        bookingsThisMonth:
+          type: integer
+        averageDurationMinutes:
+          type: number
+        peakHour:
+          type: ["integer", "null"]
+
+    # ─── Bookings ─────────────────────────────────────────────────────────────
+
+    BookingInput:
+      type: object
+      required: [roomId, startAt, endAt, title, seatsNeeded, setupConfig]
+      properties:
+        roomId:
+          type: integer
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        title:
+          type: string
+          minLength: 1
+        seatsNeeded:
+          type: integer
+          minimum: 1
+        setupConfig:
+          type: string
+          description: Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square)
+        notes:
+          type: ["string", "null"]
+
+    Booking:
+      type: object
+      required: [id, roomId, roomName, startAt, endAt, title, seatsNeeded, setupConfig, status, createdAt]
+      properties:
+        id:
+          type: integer
+        roomId:
+          type: integer
+        roomName:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        title:
+          type: string
+        seatsNeeded:
+          type: integer
+        setupConfig:
+          type: string
+        notes:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [confirmed, cancelled]
+        bookedByName:
+          type: string
+        bookedByEmail:
+          type: string
+        m365EventId:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    # ─── Admin ────────────────────────────────────────────────────────────────
+
+    AdminDashboard:
+      type: object
+      required: [totalRooms, activeRooms, bookingsToday, bookingsThisWeek, upcomingBookings]
+      properties:
+        totalRooms:
+          type: integer
+        activeRooms:
+          type: integer
+        bookingsToday:
+          type: integer
+        bookingsThisWeek:
+          type: integer
+        upcomingBookings:
+          type: integer
+        totalUsers:
+          type: integer
+
+    AdminContact:
+      type: object
+      required: [id, name, email, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        roomId:
+          type: ["integer", "null"]
+          description: Null means this contact receives notifications for all rooms
+        createdAt:
+          type: string
+          format: date-time
+
+    AdminContactInput:
+      type: object
+      required: [name, email]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        roomId:
+          type: ["integer", "null"]
+
+    Branding:
+      type: object
+      required: [appName, primaryColor, accentColor1, accentColor2]
+      properties:
+        appName:
+          type: string
+        primaryColor:
+          type: string
+          description: HSL string like "221 83% 53%"
+        accentColor1:
+          type: string
+        accentColor2:
+          type: string
+        logoUrl:
+          type: ["string", "null"]
+
+    BrandingUpdate:
+      type: object
+      properties:
+        appName:
+          type: string
+        primaryColor:
+          type: string
+        accentColor1:
+          type: string
+        accentColor2:
+          type: string
+        logoUrl:
+          type: ["string", "null"]
+
+    GlobalSettings:
+      type: object
+      required: [defaultBufferMinutes, bookingWindowDays, minBookingMinutes, maxBookingMinutes]
+      properties:
+        defaultBufferMinutes:
+          type: integer
+          description: Default buffer time when room has no specific buffer set
+        bookingWindowDays:
+          type: integer
+          description: How many days ahead users can book
+        minBookingMinutes:
+          type: integer
+          description: Minimum booking duration in minutes
+        maxBookingMinutes:
+          type: integer
+          description: Maximum booking duration in minutes
+
+    GlobalSettingsUpdate:
+      type: object
+      properties:
+        defaultBufferMinutes:
+          type: integer
+        bookingWindowDays:
+          type: integer
+        minBookingMinutes:
+          type: integer
+        maxBookingMinutes:
+          type: integer

@@ -1,0 +1,289 @@
+import { Router } from "express";
+import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
+import { db, bookingsTable, roomsTable, adminContactsTable } from "@workspace/db";
+import {
+  CreateBookingBody,
+  GetBookingParams,
+  CancelBookingParams,
+  ListBookingsResponse,
+  ListUpcomingBookingsResponse,
+  GetBookingResponse,
+} from "@workspace/api-zod";
+import { requireAuth } from "../middlewares/auth";
+import { createRoomEvent, deleteRoomEvent, sendNotificationEmail } from "../lib/graph";
+
+const router = Router();
+
+function formatBooking(
+  b: typeof bookingsTable.$inferSelect,
+  roomName: string,
+): object {
+  return {
+    id: b.id,
+    roomId: b.roomId,
+    roomName,
+    startAt: b.startAt.toISOString(),
+    endAt: b.endAt.toISOString(),
+    title: b.title,
+    seatsNeeded: b.seatsNeeded,
+    setupConfig: b.setupConfig,
+    notes: b.notes ?? null,
+    status: b.status,
+    bookedByName: b.bookedByName,
+    bookedByEmail: b.bookedByEmail,
+    m365EventId: b.m365EventId ?? null,
+    createdAt: b.createdAt.toISOString(),
+  };
+}
+
+async function sendBookingNotifications(
+  booking: typeof bookingsTable.$inferSelect,
+  roomName: string,
+  action: "created" | "cancelled",
+): Promise<void> {
+  const contacts = await db.select().from(adminContactsTable).where(
+    isNull(adminContactsTable.roomId),
+  );
+
+  const roomContacts = await db.select().from(adminContactsTable).where(
+    eq(adminContactsTable.roomId, booking.roomId),
+  );
+
+  const allContacts = [...contacts, ...roomContacts];
+
+  const actionLabel = action === "created" ? "New Booking" : "Booking Cancelled";
+  const subject = `[Room Booking] ${actionLabel} — ${roomName}`;
+  const content = action === "created"
+    ? `A new booking has been made for ${roomName}.\n\nTitle: ${booking.title}\nBooked by: ${booking.bookedByName} (${booking.bookedByEmail})\nStart: ${booking.startAt.toISOString()}\nEnd: ${booking.endAt.toISOString()}\nSeats: ${booking.seatsNeeded}\nSetup: ${booking.setupConfig}\nNotes: ${booking.notes ?? "None"}`
+    : `A booking for ${roomName} has been cancelled.\n\nTitle: ${booking.title}\nCancelled by: ${booking.bookedByName} (${booking.bookedByEmail})\nOriginal Start: ${booking.startAt.toISOString()}\nOriginal End: ${booking.endAt.toISOString()}`;
+
+  for (const contact of allContacts) {
+    await sendNotificationEmail(contact.name, contact.email, subject, content);
+  }
+}
+
+// GET /bookings — User's own bookings
+router.get("/bookings", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+
+  const userBookings = await db.select().from(bookingsTable).where(
+    eq(bookingsTable.bookedByEmail, user.email),
+  ).orderBy(desc(bookingsTable.startAt));
+
+  const roomIds = [...new Set(userBookings.map(b => b.roomId))];
+  const rooms = roomIds.length > 0
+    ? await db.select().from(roomsTable).where(inArray(roomsTable.id, roomIds))
+    : [];
+
+  const roomMap = new Map(rooms.map(r => [r.id, r.displayName]));
+
+  const result = userBookings.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room"));
+  res.json(ListBookingsResponse.parse(result));
+});
+
+// GET /bookings/upcoming — Upcoming bookings for the user (must be before /:id)
+router.get("/bookings/upcoming", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+  const now = new Date();
+  const weekLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+  const upcoming = await db.select().from(bookingsTable).where(
+    and(
+      eq(bookingsTable.bookedByEmail, user.email),
+      eq(bookingsTable.status, "confirmed"),
+      gte(bookingsTable.startAt, now),
+      lte(bookingsTable.startAt, weekLater),
+    ),
+  ).orderBy(bookingsTable.startAt);
+
+  const roomIds = [...new Set(upcoming.map(b => b.roomId))];
+  const rooms = roomIds.length > 0
+    ? await db.select().from(roomsTable).where(inArray(roomsTable.id, roomIds))
+    : [];
+
+  const roomMap = new Map(rooms.map(r => [r.id, r.displayName]));
+  const result = upcoming.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room"));
+  res.json(ListUpcomingBookingsResponse.parse(result));
+});
+
+// POST /bookings — Create a booking
+router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
+  const user = req.user!;
+  const parsed = CreateBookingBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, notes } = parsed.data;
+
+  const [room] = await db.select().from(roomsTable).where(
+    and(eq(roomsTable.id, roomId), eq(roomsTable.active, true)),
+  ).limit(1);
+
+  if (!room) {
+    res.status(404).json({ error: "Room not found" });
+    return;
+  }
+
+  const start = new Date(startAt);
+  const end = new Date(endAt);
+
+  if (start >= end) {
+    res.status(400).json({ error: "Start time must be before end time" });
+    return;
+  }
+
+  if (seatsNeeded > room.capacity) {
+    res.status(400).json({ error: `Room capacity is ${room.capacity} seats` });
+    return;
+  }
+
+  // Check for conflicts (including buffer time from existing bookings)
+  const conflictingBookings = await db.select().from(bookingsTable).where(
+    and(
+      eq(bookingsTable.roomId, roomId),
+      eq(bookingsTable.status, "confirmed"),
+    ),
+  );
+
+  const bufferMs = room.bufferMinutes * 60 * 1000;
+
+  for (const existing of conflictingBookings) {
+    const existingStart = new Date(existing.startAt);
+    const existingEnd = new Date(new Date(existing.endAt).getTime() + bufferMs);
+
+    // New booking cannot start during another booking's buffer window
+    // Also check if new booking's buffer window conflicts
+    const newEndWithBuffer = new Date(end.getTime() + bufferMs);
+
+    if (start < existingEnd && newEndWithBuffer > existingStart) {
+      res.status(409).json({
+        error: `Time slot conflicts with an existing booking. Note: ${room.bufferMinutes} minutes of setup time is required after each booking.`,
+      });
+      return;
+    }
+  }
+
+  // Create the booking in the DB first
+  const [booking] = await db.insert(bookingsTable).values({
+    roomId,
+    bookedByName: user.name,
+    bookedByEmail: user.email,
+    isTenantUser: user.isTenantUser,
+    userId: user.isTenantUser ? null : Number(user.id),
+    title,
+    startAt: start,
+    endAt: end,
+    seatsNeeded,
+    setupConfig,
+    notes: notes ?? null,
+    status: "confirmed",
+  }).returning();
+
+  // Try to create the calendar event in M365
+  const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
+  const m365EventId = await createRoomEvent(
+    room.mailboxAddress,
+    title,
+    start.toISOString(),
+    end.toISOString(),
+    user.name,
+    user.email,
+    eventBody,
+  );
+
+  // Update the booking with the M365 event ID
+  if (m365EventId) {
+    await db.update(bookingsTable)
+      .set({ m365EventId })
+      .where(eq(bookingsTable.id, booking.id));
+    booking.m365EventId = m365EventId;
+  }
+
+  // Send admin notifications (async, don't block response)
+  sendBookingNotifications(booking, room.displayName, "created").catch(() => {});
+
+  const result = formatBooking(booking, room.displayName);
+  req.log.info({ bookingId: booking.id, roomId, userId: user.id }, "Booking created");
+  res.status(201).json(GetBookingResponse.parse(result));
+});
+
+// GET /bookings/:id — Get a specific booking
+router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
+  const params = GetBookingParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const user = req.user!;
+  const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
+
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+
+  // Users can only see their own bookings (admins can see all)
+  if (booking.bookedByEmail !== user.email && !user.isAdmin) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+  const roomName = room?.displayName ?? "Unknown Room";
+
+  res.json(GetBookingResponse.parse(formatBooking(booking, roomName)));
+});
+
+// DELETE /bookings/:id — Cancel a booking
+router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
+  const params = CancelBookingParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const user = req.user!;
+  const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
+
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+
+  if (booking.bookedByEmail !== user.email && !user.isAdmin) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  if (booking.status === "cancelled") {
+    res.status(400).json({ error: "Booking is already cancelled" });
+    return;
+  }
+
+  // Delete from M365 calendar
+  if (booking.m365EventId) {
+    const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+    if (room) {
+      await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
+    }
+  }
+
+  const [updated] = await db.update(bookingsTable)
+    .set({ status: "cancelled" })
+    .where(eq(bookingsTable.id, booking.id))
+    .returning();
+
+  // Send admin notifications
+  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+  if (room) {
+    sendBookingNotifications(updated, room.displayName, "cancelled").catch(() => {});
+  }
+
+  req.log.info({ bookingId: booking.id, userId: user.id }, "Booking cancelled");
+  res.sendStatus(204);
+});
+
+export default router;
