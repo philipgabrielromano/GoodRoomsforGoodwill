@@ -209,6 +209,71 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
   res.json(response);
 });
 
+// GET /rooms/:id/availability?date= — Availability by path param (canonical route)
+// Delegates to the same logic as /rooms/availability?roomId=&date= but with id in the path.
+router.get("/rooms/:id/availability", async (req, res): Promise<void> => {
+  const idNum = parseInt(req.params.id, 10);
+  if (isNaN(idNum)) {
+    res.status(400).json({ error: "Invalid room id" });
+    return;
+  }
+  // Rewrite to query-param form and re-dispatch to the shared handler via internal redirect
+  // by delegating directly: reconstruct the req.query and call the same DB/Graph logic.
+  const dateParam = typeof req.query.date === "string" ? req.query.date : "";
+  const rawQuery = {
+    roomId: idNum,
+    date: dateParam ? new Date(dateParam) : undefined,
+  };
+  const parsed = GetRoomAvailabilityQueryParams.safeParse(rawQuery);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+  const dateStr = dateParam;
+  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, idNum)).limit(1);
+  if (!room) {
+    res.status(404).json({ error: "Room not found" });
+    return;
+  }
+  // Reuse the shared availability computation via a simple forward
+  req.query.roomId = String(idNum);
+  // Delegate via next middleware isn't available here, so compute inline:
+  const dayStart = new Date(`${dateStr}T00:00:00Z`);
+  const dayEnd = new Date(`${dateStr}T23:59:59Z`);
+  const graphEvents = await getRoomCalendarEvents(room.mailboxAddress, dayStart.toISOString(), dayEnd.toISOString());
+  const localBookings = (await db.select().from(bookingsTable).where(
+    and(eq(bookingsTable.roomId, idNum), eq(bookingsTable.status, "confirmed")),
+  )).filter(b => { const s = new Date(b.startAt); return s >= dayStart && s <= dayEnd; });
+
+  interface BlockedSlot { start: Date; end: Date; bookingId?: number; }
+  const blockedSlots: BlockedSlot[] = [];
+  for (const ev of graphEvents) {
+    const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
+    const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
+    blockedSlots.push({ start: evStart, end: new Date(evEnd.getTime() + room.bufferMinutes * 60000) });
+  }
+  for (const b of localBookings) {
+    blockedSlots.push({ start: new Date(b.startAt), end: new Date(new Date(b.endAt).getTime() + room.bufferMinutes * 60000), bookingId: b.id });
+  }
+  const workStart = new Date(`${dateStr}T07:00:00Z`);
+  const workEnd = new Date(`${dateStr}T20:00:00Z`);
+  const slotDuration = 30 * 60 * 1000;
+  const slots = [];
+  let cursor = workStart.getTime();
+  while (cursor + slotDuration <= workEnd.getTime()) {
+    const slotStart = new Date(cursor);
+    const slotEnd = new Date(cursor + slotDuration);
+    const isBlocked = blockedSlots.some(b => slotStart < b.end && slotEnd > b.start);
+    const matchingBooking = localBookings.find(b => {
+      const bStart = new Date(b.startAt); const bEnd = new Date(b.endAt);
+      return slotStart >= bStart && slotEnd <= bEnd;
+    });
+    slots.push({ start: slotStart.toISOString(), end: slotEnd.toISOString(), available: !isBlocked, bookingId: matchingBooking?.id ?? null });
+    cursor += slotDuration;
+  }
+  res.json(GetRoomAvailabilityResponse.parse({ roomId: idNum, date: new Date(dateStr), bufferMinutes: room.bufferMinutes, slots }));
+});
+
 // GET /rooms/:id/stats — Room booking stats
 router.get("/rooms/:id/stats", async (req, res): Promise<void> => {
   const params = GetRoomStatsParams.safeParse(req.params);

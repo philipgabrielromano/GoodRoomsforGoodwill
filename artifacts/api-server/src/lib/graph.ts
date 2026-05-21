@@ -156,12 +156,18 @@ export async function createRoomEvent(
         subject,
         start: { dateTime: startDateTime, timeZone: "UTC" },
         end: { dateTime: endDateTime, timeZone: "UTC" },
-        body: { contentType: "text", content: body },
-        organizer: {
-          emailAddress: { name: organizerName, address: organizerEmail },
+        body: {
+          contentType: "text",
+          content: `${body}\n\nBooker: ${organizerName} <${organizerEmail}>`,
         },
         showAs: "busy",
         isReminderOn: false,
+        attendees: [
+          {
+            emailAddress: { name: organizerName, address: organizerEmail },
+            type: "required",
+          },
+        ],
       },
     );
     return event.id;

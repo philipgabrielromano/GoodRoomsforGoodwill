@@ -332,31 +332,23 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  if (booking.status === "cancelled") {
-    res.status(400).json({ error: "Booking is already cancelled" });
-    return;
-  }
-
-  // Delete from M365 calendar
-  if (booking.m365EventId) {
-    const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
-    if (room) {
-      await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
-    }
-  }
-
-  const [updated] = await db.update(bookingsTable)
-    .set({ status: "cancelled" })
-    .where(eq(bookingsTable.id, booking.id))
-    .returning();
-
-  // Send admin notifications
+  // Look up room before deletion (needed for Graph + notification)
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
-  if (room) {
-    sendBookingNotifications(updated, room.displayName, "cancelled").catch(() => {});
+
+  // Delete from M365 calendar first
+  if (booking.m365EventId && room) {
+    await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
   }
 
-  req.log.info({ bookingId: booking.id, userId: user.id }, "Booking cancelled");
+  // Hard-delete the booking record
+  await db.delete(bookingsTable).where(eq(bookingsTable.id, booking.id));
+
+  // Send admin notifications (fire-and-forget)
+  if (room) {
+    sendBookingNotifications(booking, room.displayName, "cancelled").catch(() => {});
+  }
+
+  req.log.info({ bookingId: booking.id, userId: user.id }, "Booking deleted");
   res.sendStatus(204);
 });
 
