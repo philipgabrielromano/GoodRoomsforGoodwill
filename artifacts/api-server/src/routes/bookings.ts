@@ -213,16 +213,29 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   // then create the event — only persisting to DB if both succeed.
   let preCreatedEventId: string | null = null;
   if (graphEnabled) {
-    // Check for existing calendar events that overlap with the requested slot
+    // Query Graph with buffer-extended window: catch events whose post-meeting buffer
+    // would overlap with the requested start, and events that start inside our buffer window.
+    const bufferQueryStart = new Date(start.getTime() - bufferMs);
+    const bufferQueryEnd = new Date(end.getTime() + bufferMs);
+
     const calendarEvents = await getRoomCalendarEvents(
       room.mailboxAddress,
-      start.toISOString(),
-      end.toISOString(),
+      bufferQueryStart.toISOString(),
+      bufferQueryEnd.toISOString(),
     );
 
-    if (calendarEvents.length > 0) {
+    // Apply buffer logic: existing event [evStart, evEnd+buffer] must not overlap [start, end+buffer]
+    const graphConflict = calendarEvents.some((ev) => {
+      const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
+      const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
+      const evEndWithBuffer = new Date(evEnd.getTime() + bufferMs);
+      const newEndWithBuffer = new Date(end.getTime() + bufferMs);
+      return start < evEndWithBuffer && newEndWithBuffer > evStart;
+    });
+
+    if (graphConflict) {
       res.status(409).json({
-        error: "This time slot conflicts with an existing event in the room's Microsoft 365 calendar.",
+        error: `This time slot conflicts with an existing event in the room's Microsoft 365 calendar (including ${effectiveBufferMinutes} min buffer time).`,
       });
       return;
     }

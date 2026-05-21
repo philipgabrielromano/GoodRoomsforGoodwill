@@ -12,7 +12,7 @@ import {
   GetRoomAvailabilityResponse,
   GetRoomStatsResponse,
 } from "@workspace/api-zod";
-import { getRoomCalendarEvents } from "../lib/graph";
+import { getRoomCalendarEvents, verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
 
 const router = Router();
 
@@ -38,6 +38,8 @@ router.get("/rooms", async (_req, res): Promise<void> => {
 });
 
 // GET /rooms/search — Search rooms (must be before /rooms/:id)
+// When the query looks like an email address and Graph is configured, also verifies
+// the mailbox against Microsoft Places and returns the result even if not in local DB.
 router.get("/rooms/search", async (req, res): Promise<void> => {
   const parsed = SearchRoomsQueryParams.safeParse(req.query);
   if (!parsed.success) {
@@ -46,7 +48,7 @@ router.get("/rooms/search", async (req, res): Promise<void> => {
   }
 
   const { q } = parsed.data;
-  const rooms = await db.select().from(roomsTable).where(
+  const localRooms = await db.select().from(roomsTable).where(
     and(
       eq(roomsTable.active, true),
       or(
@@ -58,7 +60,36 @@ router.get("/rooms/search", async (req, res): Promise<void> => {
     ),
   );
 
-  res.json(SearchRoomsResponse.parse(rooms.map(formatRoom)));
+  const formatted = localRooms.map(formatRoom);
+
+  // If query looks like an email and Graph is available, verify via Microsoft Places
+  // and include the Graph result if not already in local DB.
+  const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q.trim());
+  if (looksLikeEmail && isGraphConfigured()) {
+    const alreadyFound = formatted.some(
+      r => r.mailboxAddress.toLowerCase() === q.trim().toLowerCase(),
+    );
+    if (!alreadyFound) {
+      const place = await verifyRoomMailbox(q.trim());
+      if (place) {
+        // Return a synthetic room entry with the Graph-verified mailbox details
+        formatted.push({
+          id: -1,
+          displayName: place.displayName,
+          mailboxAddress: place.emailAddress,
+          capacity: place.capacity ?? 0,
+          bufferMinutes: 0,
+          active: true,
+          floor: null,
+          building: null,
+          description: "Found in Microsoft Places directory — not yet added to this system",
+          setupOptions: [],
+        });
+      }
+    }
+  }
+
+  res.json(SearchRoomsResponse.parse(formatted));
 });
 
 // GET /rooms/availability — Get room availability for a date

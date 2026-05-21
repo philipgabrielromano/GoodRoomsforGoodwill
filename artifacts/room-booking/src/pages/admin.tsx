@@ -111,6 +111,9 @@ function AdminStats() {
   );
 }
 
+const SETUP_OPTIONS = ["boardroom", "classroom", "u-shape", "theatre", "standing", "open"] as const;
+type SetupOption = (typeof SETUP_OPTIONS)[number];
+
 type RoomFormData = {
   displayName: string;
   mailboxAddress: string;
@@ -120,6 +123,7 @@ type RoomFormData = {
   floor: string;
   description: string;
   active: boolean;
+  setupOptions: string[];
 };
 
 const emptyRoomForm = (): RoomFormData => ({
@@ -131,6 +135,7 @@ const emptyRoomForm = (): RoomFormData => ({
   floor: "",
   description: "",
   active: true,
+  setupOptions: ["boardroom", "classroom", "u-shape", "theatre"],
 });
 
 function roomToForm(room: Room): RoomFormData {
@@ -143,7 +148,14 @@ function roomToForm(room: Room): RoomFormData {
     floor: room.floor ?? "",
     description: room.description ?? "",
     active: room.active,
+    setupOptions: (room.setupOptions as string[]) ?? [],
   };
+}
+
+function toggleSetupOption(current: string[], option: string): string[] {
+  return current.includes(option)
+    ? current.filter(o => o !== option)
+    : [...current, option];
 }
 
 function RoomsManager() {
@@ -186,6 +198,7 @@ function RoomsManager() {
       floor: form.floor || undefined,
       description: form.description || undefined,
       active: form.active,
+      setupOptions: form.setupOptions,
     };
 
     try {
@@ -312,6 +325,26 @@ function RoomsManager() {
               <div className="col-span-2 space-y-2">
                 <Label htmlFor="description">Description</Label>
                 <Input id="description" placeholder="Optional description" value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
+              </div>
+              <div className="col-span-2 space-y-2">
+                <Label>Setup Configurations Available</Label>
+                <div className="flex flex-wrap gap-2">
+                  {SETUP_OPTIONS.map(option => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setForm(f => ({ ...f, setupOptions: toggleSetupOption(f.setupOptions, option) }))}
+                      className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors capitalize ${
+                        form.setupOptions.includes(option)
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : "bg-background text-muted-foreground border-border hover:border-primary"
+                      }`}
+                    >
+                      {option}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">Click to toggle which room setup styles are bookable</p>
               </div>
               <div className="col-span-2 flex items-center gap-3">
                 <Switch id="active" checked={form.active} onCheckedChange={v => setForm(f => ({ ...f, active: v }))} />
