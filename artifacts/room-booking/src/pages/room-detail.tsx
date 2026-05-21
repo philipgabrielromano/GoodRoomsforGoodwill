@@ -108,20 +108,63 @@ export default function RoomDetail() {
     }
   };
 
-  const handleSlotClick = (slot: any) => {
+  const handleSlotClick = (slot: { start: string; end: string; available: boolean }) => {
     if (!slot.available) return;
-    
+
+    const slots = availability?.slots ?? [];
+
+    // If a full range is already selected, reset and start a new selection
+    if (startTime && endTime) {
+      setStartTime(slot.start);
+      setEndTime(null);
+      return;
+    }
+
+    // No start yet — set start, leave end unset
     if (!startTime) {
       setStartTime(slot.start);
-      setEndTime(slot.end);
-    } else if (startTime && !endTime) {
-       // logic for expanding selection could go here, for simplicity we just reset or select single slot
-       setStartTime(slot.start);
-       setEndTime(slot.end);
-    } else {
-      setStartTime(slot.start);
-      setEndTime(slot.end);
+      setEndTime(null);
+      return;
     }
+
+    // Start is set, end is not — this is the second click
+    // If user clicks the same slot as start, confirm as a single 30-min slot
+    if (slot.start === startTime) {
+      setEndTime(slot.end);
+      return;
+    }
+
+    // Determine order: allow clicking earlier or later
+    const clickedAfterStart = new Date(slot.start) > new Date(startTime);
+    const rangeStart = clickedAfterStart ? startTime : slot.start;
+    const rangeEnd = clickedAfterStart ? slot.end : (
+      // find the slot that ends at startTime
+      slots.find(s => s.start === startTime)?.end ?? slot.end
+    );
+
+    // Verify all slots in the selected range are available
+    const rangeSlots = slots.filter(s =>
+      new Date(s.start) >= new Date(rangeStart) &&
+      new Date(s.end) <= new Date(rangeEnd),
+    );
+
+    const allAvailable = rangeSlots.every(s => s.available);
+    if (!allAvailable) {
+      // Range contains unavailable slots — reset to new start
+      setStartTime(slot.start);
+      setEndTime(null);
+      return;
+    }
+
+    setStartTime(rangeStart);
+    setEndTime(rangeEnd);
+  };
+
+  const isSlotInSelection = (slot: { start: string; end: string }) => {
+    if (!startTime) return false;
+    const activeEnd = endTime ?? (availability?.slots.find(s => s.start === startTime)?.end);
+    if (!activeEnd) return false;
+    return new Date(slot.start) >= new Date(startTime) && new Date(slot.end) <= new Date(activeEnd);
   };
 
   if (authLoading || roomLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
@@ -209,7 +252,8 @@ export default function RoomDetail() {
                   ) : (
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
                       {availability?.slots.map((slot, i) => {
-                        const isSelected = startTime === slot.start && endTime === slot.end;
+                        const inSelection = isSlotInSelection(slot);
+                        const isStart = slot.start === startTime;
                         return (
                           <button
                             key={i}
@@ -217,10 +261,14 @@ export default function RoomDetail() {
                             disabled={!slot.available}
                             onClick={() => handleSlotClick(slot)}
                             className={`
-                              text-xs py-2 px-1 rounded-md border transition-all
-                              ${!slot.available ? "bg-muted text-muted-foreground/50 cursor-not-allowed opacity-50" : 
-                                isSelected ? "bg-primary text-primary-foreground border-primary shadow-sm" : 
-                                "hover:border-primary/50 hover:bg-primary/5 border-border bg-card"}
+                              text-xs py-2 px-1 rounded-md border transition-all font-mono
+                              ${!slot.available
+                                ? "bg-muted text-muted-foreground/50 cursor-not-allowed opacity-50"
+                                : inSelection
+                                  ? "bg-primary text-primary-foreground border-primary shadow-sm"
+                                  : isStart && !endTime
+                                    ? "bg-primary/30 text-primary border-primary/50 ring-1 ring-primary/40"
+                                    : "hover:border-primary/50 hover:bg-primary/5 border-border bg-card"}
                             `}
                           >
                             {format(parseISO(slot.start), "HH:mm")}
@@ -229,14 +277,23 @@ export default function RoomDetail() {
                       })}
                     </div>
                   )}
+                  {startTime && !endTime && (
+                    <p className="text-xs text-muted-foreground mt-2 text-center">
+                      Start: <span className="font-medium text-primary">{format(parseISO(startTime), "h:mm a")}</span> — click another slot to set the end time, or click the same slot for 30 min.
+                    </p>
+                  )}
                   {startTime && endTime && (
                     <div className="mt-4 p-3 bg-primary/10 border border-primary/20 rounded-md flex items-start gap-3">
                       <Check className="h-5 w-5 text-primary shrink-0 mt-0.5" />
                       <div>
                         <p className="text-sm font-medium text-primary">Selected Time</p>
                         <p className="text-sm">
-                          {format(parseISO(startTime), "h:mm a")} - {format(parseISO(endTime), "h:mm a")}
+                          {format(parseISO(startTime), "h:mm a")} – {format(parseISO(endTime), "h:mm a")}
+                          <span className="ml-2 text-muted-foreground">
+                            ({Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000)} min)
+                          </span>
                         </p>
+                        <p className="text-xs text-muted-foreground mt-0.5">Click any slot to change your selection.</p>
                       </div>
                     </div>
                   )}

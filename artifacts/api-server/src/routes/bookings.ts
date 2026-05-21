@@ -218,11 +218,20 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     const bufferQueryStart = new Date(start.getTime() - bufferMs);
     const bufferQueryEnd = new Date(end.getTime() + bufferMs);
 
-    const calendarEvents = await getRoomCalendarEvents(
-      room.mailboxAddress,
-      bufferQueryStart.toISOString(),
-      bufferQueryEnd.toISOString(),
-    );
+    let calendarEvents;
+    try {
+      calendarEvents = await getRoomCalendarEvents(
+        room.mailboxAddress,
+        bufferQueryStart.toISOString(),
+        bufferQueryEnd.toISOString(),
+      );
+    } catch {
+      // Fail closed: if Graph is configured but unreachable, block the booking
+      res.status(503).json({
+        error: "Unable to verify room calendar availability with Microsoft 365. Please try again shortly.",
+      });
+      return;
+    }
 
     // Apply buffer logic: existing event [evStart, evEnd+buffer] must not overlap [start, end+buffer]
     const graphConflict = calendarEvents.some((ev) => {
@@ -335,12 +344,20 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   // Look up room before deletion (needed for Graph + notification)
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
 
-  // Delete from M365 calendar first
+  // Delete from M365 calendar first — fail closed: if Graph is configured and
+  // the deletion fails, do NOT remove the DB record (avoids orphaned calendar events).
   if (booking.m365EventId && room) {
-    await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
+    try {
+      await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
+    } catch {
+      res.status(502).json({
+        error: "Could not remove the Microsoft 365 calendar event. The booking has not been cancelled. Please try again or contact an administrator.",
+      });
+      return;
+    }
   }
 
-  // Hard-delete the booking record
+  // Hard-delete the booking record (only reached if Graph deletion succeeded or no event to delete)
   await db.delete(bookingsTable).where(eq(bookingsTable.id, booking.id));
 
   // Send admin notifications (fire-and-forget)

@@ -125,8 +125,8 @@ export async function getRoomCalendarEvents(
     );
     return result.value ?? [];
   } catch (err) {
-    logger.error({ err, mailboxAddress }, "Failed to fetch room calendar events");
-    return [];
+    logger.error({ err, mailboxAddress }, "Failed to fetch room calendar events — failing closed");
+    throw err;
   }
 }
 
@@ -192,7 +192,8 @@ export async function deleteRoomEvent(
       `/users/${encodeURIComponent(mailboxAddress)}/calendar/events/${eventId}`,
     );
   } catch (err) {
-    logger.error({ err, mailboxAddress, eventId }, "Failed to delete room calendar event");
+    logger.error({ err, mailboxAddress, eventId }, "Failed to delete room calendar event — propagating");
+    throw err;
   }
 }
 
