@@ -148,6 +148,7 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
   }
 
   const blockedSlots: BlockedSlot[] = [];
+  const conflicts: { title: string; start: string; end: string; bookingId?: number | null }[] = [];
 
   for (const ev of graphEvents) {
     const evStart = new Date(ev.start.dateTime + (ev.start.dateTime.endsWith("Z") ? "" : "Z"));
@@ -156,6 +157,12 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
       start: evStart,
       end: new Date(evEnd.getTime() + room.bufferMinutes * 60 * 1000),
     });
+    conflicts.push({
+      title: ev.subject || "Busy",
+      start: evStart.toISOString(),
+      end: evEnd.toISOString(),
+      bookingId: null,
+    });
   }
 
   for (const b of dayLocalBookings) {
@@ -163,6 +170,12 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
     blockedSlots.push({
       start: new Date(b.startAt),
       end: bEnd,
+      bookingId: b.id,
+    });
+    conflicts.push({
+      title: b.title,
+      start: new Date(b.startAt).toISOString(),
+      end: new Date(b.endAt).toISOString(),
       bookingId: b.id,
     });
   }
@@ -204,6 +217,7 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
     date: new Date(dateStr),
     bufferMinutes: room.bufferMinutes,
     slots,
+    conflicts,
   });
 
   res.json(response);
@@ -247,13 +261,16 @@ router.get("/rooms/:id/availability", async (req, res): Promise<void> => {
 
   interface BlockedSlot { start: Date; end: Date; bookingId?: number; }
   const blockedSlots: BlockedSlot[] = [];
+  const conflicts: { title: string; start: string; end: string; bookingId?: number | null }[] = [];
   for (const ev of graphEvents) {
     const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
     const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
     blockedSlots.push({ start: evStart, end: new Date(evEnd.getTime() + room.bufferMinutes * 60000) });
+    conflicts.push({ title: ev.subject || "Busy", start: evStart.toISOString(), end: evEnd.toISOString(), bookingId: null });
   }
   for (const b of localBookings) {
     blockedSlots.push({ start: new Date(b.startAt), end: new Date(new Date(b.endAt).getTime() + room.bufferMinutes * 60000), bookingId: b.id });
+    conflicts.push({ title: b.title, start: new Date(b.startAt).toISOString(), end: new Date(b.endAt).toISOString(), bookingId: b.id });
   }
   const workStart = new Date(`${dateStr}T07:00:00Z`);
   const workEnd = new Date(`${dateStr}T20:00:00Z`);
@@ -271,7 +288,7 @@ router.get("/rooms/:id/availability", async (req, res): Promise<void> => {
     slots.push({ start: slotStart.toISOString(), end: slotEnd.toISOString(), available: !isBlocked, bookingId: matchingBooking?.id ?? null });
     cursor += slotDuration;
   }
-  res.json(GetRoomAvailabilityResponse.parse({ roomId: idNum, date: new Date(dateStr), bufferMinutes: room.bufferMinutes, slots }));
+  res.json(GetRoomAvailabilityResponse.parse({ roomId: idNum, date: new Date(dateStr), bufferMinutes: room.bufferMinutes, slots, conflicts }));
 });
 
 // GET /rooms/:id/stats — Room booking stats

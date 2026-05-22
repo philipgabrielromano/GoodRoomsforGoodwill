@@ -919,7 +919,7 @@ components:
 
     RoomAvailability:
       type: object
-      required: [roomId, date, bufferMinutes, slots]
+      required: [roomId, date, bufferMinutes, slots, conflicts]
       properties:
         roomId:
           type: integer
@@ -932,6 +932,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TimeSlot"
+        conflicts:
+          type: array
+          description: All confirmed bookings / calendar events that block time on this date, with their title and full time range (excluding buffer). Used by clients to show what is taking each slot.
+          items:
+            type: object
+            required: [title, start, end]
+            properties:
+              title:
+                type: string
+              start:
+                type: string
+                format: date-time
+              end:
+                type: string
+                format: date-time
+              bookingId:
+                type: ["integer", "null"]
 
     RoomStats:
       type: object

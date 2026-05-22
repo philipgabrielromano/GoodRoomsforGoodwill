@@ -35,6 +35,7 @@ export * from './m365StatusStatus';
 export * from './msTokenInput';
 export * from './room';
 export * from './roomAvailability';
+export * from './roomAvailabilityConflictsItem';
 export * from './roomInput';
 export * from './roomStats';
 export * from './roomUpdate';

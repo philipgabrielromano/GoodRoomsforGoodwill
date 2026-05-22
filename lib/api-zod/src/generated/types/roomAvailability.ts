@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { RoomAvailabilityConflictsItem } from './roomAvailabilityConflictsItem';
 import type { TimeSlot } from './timeSlot';
 
 export interface RoomAvailability {
@@ -12,4 +13,6 @@ export interface RoomAvailability {
   date: Date;
   bufferMinutes: number;
   slots: TimeSlot[];
+  /** All confirmed bookings / calendar events that block time on this date, with their title and full time range (excluding buffer). Used by clients to show what is taking each slot. */
+  conflicts: RoomAvailabilityConflictsItem[];
 }

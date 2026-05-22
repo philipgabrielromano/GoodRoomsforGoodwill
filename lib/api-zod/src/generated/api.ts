@@ -161,7 +161,13 @@ export const GetRoomAvailabilityResponse = zod.object({
   "end": zod.coerce.date(),
   "available": zod.boolean(),
   "bookingId": zod.number().nullish()
-}))
+})),
+  "conflicts": zod.array(zod.object({
+  "title": zod.string(),
+  "start": zod.coerce.date(),
+  "end": zod.coerce.date(),
+  "bookingId": zod.number().nullish()
+})).describe('All confirmed bookings \/ calendar events that block time on this date, with their title and full time range (excluding buffer). Used by clients to show what is taking each slot.')
 })
 
 

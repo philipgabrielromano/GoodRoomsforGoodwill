@@ -22,6 +22,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { format, parseISO, addDays, getDay } from "date-fns";
 import { toast } from "sonner";
@@ -739,19 +740,66 @@ export default function RoomDetail() {
                               {occurrences.map((d, i) => {
                                 const dateStr = occurrenceDateStrings[i];
                                 const isConflict = conflictingDates.has(dateStr);
-                                return (
+                                const dayConflicts =
+                                  isConflict && startTimeUTC && endTimeUTC
+                                    ? (occurrenceAvailabilityQueries[i]?.data?.conflicts ?? []).filter(c => {
+                                        const occStart = new Date(`${dateStr}T${startTimeUTC}Z`);
+                                        const occEnd = new Date(`${dateStr}T${endTimeUTC}Z`);
+                                        const cStart = new Date(c.start);
+                                        const cEnd = new Date(c.end);
+                                        return cStart < occEnd && cEnd > occStart;
+                                      })
+                                    : [];
+                                const row = (
                                   <div
-                                    key={i}
-                                    className={`px-3 py-1.5 text-xs flex items-center gap-2 ${isConflict ? "bg-amber-50/60 text-amber-800" : "text-muted-foreground"}`}
+                                    className={`px-3 py-1.5 text-xs flex items-center gap-2 w-full ${isConflict ? "bg-amber-50/60 text-amber-800 hover:bg-amber-100/60 cursor-pointer" : "text-muted-foreground"}`}
                                   >
                                     <span className="w-5 text-right font-mono text-primary/60">{i + 1}.</span>
                                     <span className={isConflict ? "line-through decoration-amber-400" : ""}>
                                       {format(d, "EEE, MMM d, yyyy")}
                                     </span>
                                     {isConflict && (
-                                      <AlertTriangle className="h-3 w-3 text-amber-500 shrink-0 ml-auto" title="Conflict with existing booking" />
+                                      <AlertTriangle className="h-3 w-3 text-amber-500 shrink-0 ml-auto" aria-label="Conflict with existing booking" />
                                     )}
                                   </div>
+                                );
+                                if (!isConflict) {
+                                  return <div key={i}>{row}</div>;
+                                }
+                                return (
+                                  <Popover key={i}>
+                                    <PopoverTrigger asChild>
+                                      <button type="button" className="w-full text-left">{row}</button>
+                                    </PopoverTrigger>
+                                    <PopoverContent
+                                      side="left"
+                                      align="start"
+                                      className="w-72 p-3 text-xs"
+                                    >
+                                      <div className="font-medium text-amber-800 flex items-center gap-1.5 mb-2">
+                                        <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
+                                        Conflicts on {format(d, "EEE, MMM d")}
+                                      </div>
+                                      {dayConflicts.length === 0 ? (
+                                        <p className="text-muted-foreground">
+                                          This slot is unavailable. Details aren't available for this booking.
+                                        </p>
+                                      ) : (
+                                        <ul className="space-y-2">
+                                          {dayConflicts.map((c, ci) => (
+                                            <li key={ci} className="border-l-2 border-amber-300 pl-2">
+                                              <div className="font-medium text-foreground truncate" title={c.title}>
+                                                {c.title}
+                                              </div>
+                                              <div className="text-muted-foreground">
+                                                {format(new Date(c.start), "h:mm a")} – {format(new Date(c.end), "h:mm a")}
+                                              </div>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                    </PopoverContent>
+                                  </Popover>
                                 );
                               })}
                             </div>
