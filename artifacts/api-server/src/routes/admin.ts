@@ -30,7 +30,8 @@ import {
   ReconcileBrandingLogosResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth";
-import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
+import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent, sendNotificationEmail } from "../lib/graph";
+import { logger } from "../lib/logger";
 import { syncRoomsFromM365, RoomSyncGraphError, RoomSyncNotConfiguredError } from "../lib/roomSync";
 import { objectStorageClient } from "../lib/objectStorage";
 import multer from "multer";
@@ -1025,6 +1026,65 @@ router.get("/admin/users", requireAuth, requireAdmin, async (req, res): Promise<
   res.json(ListAdminUsersResponse.parse(rows.map(formatGuestUser)));
 });
 
+async function getAppName(): Promise<string> {
+  try {
+    const [branding] = await db.select().from(brandingTable).limit(1);
+    return branding?.appName || "Room Booking";
+  } catch {
+    return "Room Booking";
+  }
+}
+
+async function getAdminContactLine(): Promise<string> {
+  try {
+    const contacts = await db.select().from(adminContactsTable).where(isNull(adminContactsTable.roomId));
+    if (contacts.length === 0) return "Please contact your administrator for more information.";
+    const list = contacts.map((c) => `${c.name} <${c.email}>`).join(", ");
+    return `For questions, please contact: ${list}`;
+  } catch {
+    return "Please contact your administrator for more information.";
+  }
+}
+
+function getLoginUrl(): string {
+  const explicit = process.env.APP_PUBLIC_URL;
+  if (explicit) return `${explicit.replace(/\/$/, "")}/login`;
+  const devDomain = process.env.REPLIT_DEV_DOMAIN;
+  if (devDomain) return `https://${devDomain}/login`;
+  return "/login";
+}
+
+async function notifyGuestApproved(user: typeof usersTable.$inferSelect): Promise<void> {
+  try {
+    const appName = await getAppName();
+    const loginUrl = getLoginUrl();
+    const subject = `Your ${appName} account has been approved`;
+    const content =
+      `Hi ${user.name},\n\n` +
+      `Good news — your ${appName} account has been approved. You can now sign in and start booking rooms.\n\n` +
+      `Sign in here: ${loginUrl}\n\n` +
+      `Welcome aboard!`;
+    await sendNotificationEmail(user.name, user.email, subject, content);
+  } catch (err) {
+    logger.error({ err, userId: user.id }, "Failed to send guest-approved notification email");
+  }
+}
+
+async function notifyGuestRejected(user: typeof usersTable.$inferSelect): Promise<void> {
+  try {
+    const appName = await getAppName();
+    const contactLine = await getAdminContactLine();
+    const subject = `Your ${appName} account request was not approved`;
+    const content =
+      `Hi ${user.name},\n\n` +
+      `Thanks for your interest in ${appName}. After review, your account request was not approved at this time.\n\n` +
+      `${contactLine}`;
+    await sendNotificationEmail(user.name, user.email, subject, content);
+  } catch (err) {
+    logger.error({ err, userId: user.id }, "Failed to send guest-rejected notification email");
+  }
+}
+
 async function setUserApproval(
   req: AuthRequest,
   res: Parameters<Parameters<typeof router.post>[1]>[1],
@@ -1074,6 +1134,14 @@ async function setUserApproval(
 
   const [updated] = await db.update(usersTable).set(patch).where(eq(usersTable.id, id)).returning();
   req.log.info({ userId: id, action, by: actorRef }, "Guest account approval updated");
+
+  // Fire-and-forget guest notification. Revoke does not email the guest.
+  if (action === "approve" && user.approvalStatus !== "approved") {
+    void notifyGuestApproved(updated);
+  } else if (action === "reject" && user.approvalStatus !== "rejected") {
+    void notifyGuestRejected(updated);
+  }
+
   res.json(formatGuestUser(updated));
 }
 
