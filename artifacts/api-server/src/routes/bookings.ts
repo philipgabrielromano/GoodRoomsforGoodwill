@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, type BookingAuditChange } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, type BookingAuditChange, type StoredRecurrenceRule } from "@workspace/db";
 import {
   CreateBookingBody,
   GetBookingParams,
@@ -375,6 +375,19 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   const isMultiple = occurrences.length > 1 || uniqueRoomIds.length > 1;
   const recurringGroupId = isMultiple ? randomUUID() : null;
 
+  // Persist the original recurrence rule so future series edits can reproduce
+  // the cadence exactly (rather than inferring it from surviving occurrences).
+  const storedRecurrenceRule: StoredRecurrenceRule | null =
+    recurrence && occurrences.length > 1
+      ? {
+          type: recurrence.type,
+          ...(recurrence.daysOfWeek !== undefined ? { daysOfWeek: recurrence.daysOfWeek } : {}),
+          ...(recurrence.endDate !== undefined
+            ? { endDate: new Date(recurrence.endDate).toISOString() }
+            : {}),
+        }
+      : null;
+
   const graphEnabled = isGraphConfigured();
 
   // Graph integration: create calendar events for each occurrence × room
@@ -489,6 +502,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
       status: "confirmed" as const,
       m365EventId: createdEventIds[ri][oi],
       recurringGroupId,
+      recurrenceRule: storedRecurrenceRule,
     })),
   );
 
@@ -1017,22 +1031,14 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
     type NewOcc = { roomId: number; start: Date; end: Date };
     const plannedPerRoom = new Map<number, NewOcc[]>();
 
+    // Prefer the stored recurrence rule when available so cadence is exact.
+    // Fallback to inferring weekday patterns from existing occurrences for
+    // legacy series created before the rule was persisted.
+    const storedRule: StoredRecurrenceRule | null = booking.recurrenceRule ?? null;
+
     for (const [roomId, bookings] of byRoom.entries()) {
       const sorted = [...bookings].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
       if (sorted.length === 0) continue;
-
-      // Derive cadence: map weekday → {hours, minutes, durationMs} from existing occurrences
-      const weekdayPattern = new Map<number, { hours: number; minutes: number; durationMs: number }>();
-      for (const occ of sorted) {
-        const wd = occ.startAt.getDay();
-        if (!weekdayPattern.has(wd)) {
-          weekdayPattern.set(wd, {
-            hours: occ.startAt.getHours(),
-            minutes: occ.startAt.getMinutes(),
-            durationMs: occ.endAt.getTime() - occ.startAt.getTime(),
-          });
-        }
-      }
 
       const lastOcc = sorted[sorted.length - 1];
       const planned: NewOcc[] = [];
@@ -1043,12 +1049,42 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
       cursor.setDate(cursor.getDate() + 1);
 
       const targetCount = extendOccurrences ?? Infinity;
-      // Safety cap: never plan more than 104 new occurrences per room in one edit
       const safetyCap = 104;
       const remainingCap = Math.max(0, safetyCap - bookings.length);
-
-      // Walk at most ~2 years of days to avoid runaway loops
       const walkLimitMs = cursor.getTime() + 2 * 365 * 24 * 60 * 60 * 1000;
+
+      // Use the stored rule's daysOfWeek for custom, every-day for daily, or
+      // the original anchor weekday for weekly. Otherwise infer from history.
+      type Pat = { hours: number; minutes: number; durationMs: number };
+      const weekdayPattern = new Map<number, Pat>();
+      const refStart = sorted[0].startAt;
+      const refPat: Pat = {
+        hours: refStart.getHours(),
+        minutes: refStart.getMinutes(),
+        durationMs: sorted[0].endAt.getTime() - refStart.getTime(),
+      };
+
+      if (storedRule) {
+        if (storedRule.type === "daily") {
+          for (let d = 0; d < 7; d++) weekdayPattern.set(d, refPat);
+        } else if (storedRule.type === "weekly") {
+          weekdayPattern.set(refStart.getDay(), refPat);
+        } else if (storedRule.type === "custom") {
+          for (const d of storedRule.daysOfWeek ?? []) weekdayPattern.set(d, refPat);
+        }
+      } else {
+        // Legacy fallback: infer weekday pattern from existing occurrences.
+        for (const occ of sorted) {
+          const wd = occ.startAt.getDay();
+          if (!weekdayPattern.has(wd)) {
+            weekdayPattern.set(wd, {
+              hours: occ.startAt.getHours(),
+              minutes: occ.startAt.getMinutes(),
+              durationMs: occ.endAt.getTime() - occ.startAt.getTime(),
+            });
+          }
+        }
+      }
 
       while (
         planned.length < targetCount &&
@@ -1177,6 +1213,7 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         status: "confirmed" as const,
         m365EventId: createdEventIds[i],
         recurringGroupId: booking.recurringGroupId,
+        recurrenceRule: booking.recurrenceRule,
       }));
       if (insertValues.length > 0) {
         const inserted = await db.insert(bookingsTable).values(insertValues).returning();

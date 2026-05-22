@@ -1,6 +1,13 @@
-import { pgTable, serial, text, integer, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, integer, boolean, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+
+export type StoredRecurrenceRule = {
+  type: "daily" | "weekly" | "custom";
+  daysOfWeek?: number[];
+  endDate?: string;
+  occurrenceCount?: number;
+};
 
 export const bookingsTable = pgTable("bookings", {
   id: serial("id").primaryKey(),
@@ -18,6 +25,7 @@ export const bookingsTable = pgTable("bookings", {
   status: text("status").notNull().default("confirmed"),
   m365EventId: text("m365_event_id"),
   recurringGroupId: text("recurring_group_id"),
+  recurrenceRule: jsonb("recurrence_rule").$type<StoredRecurrenceRule>(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });
