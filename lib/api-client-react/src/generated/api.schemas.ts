@@ -207,6 +207,32 @@ export interface AdminDashboard {
   bookingsThisWeek: number;
   upcomingBookings: number;
   totalUsers?: number;
+  /** Number of upcoming confirmed bookings that belong to a recurring series */
+  recurringBookings?: number;
+}
+
+export interface AdminBooking {
+  id: number;
+  roomId: number;
+  roomName: string;
+  title: string;
+  startAt: string;
+  endAt: string;
+  status: 'confirmed' | 'cancelled';
+  bookedByName: string;
+  bookedByEmail: string;
+  seatsNeeded?: number;
+  setupConfig?: string;
+  /** @nullable */
+  notes?: string | null;
+  /**
+   * Non-null when this booking belongs to a recurring series
+   * @nullable
+   */
+  recurringGroupId?: string | null;
+  /** Total number of confirmed bookings in the same series */
+  seriesCount?: number;
+  createdAt: string;
 }
 
 export interface AdminContact {

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq, isNull, count, gte, lte, and, inArray } from "drizzle-orm";
+import { eq, count, gte, lte, and, inArray, isNotNull } from "drizzle-orm";
 import { db, roomsTable, bookingsTable, adminContactsTable, brandingTable, settingsTable, usersTable } from "@workspace/db";
 import {
   CreateAdminRoomBody,
@@ -19,9 +19,11 @@ import {
   UpdateGlobalSettingsResponse,
   GetAdminDashboardResponse,
   ListAdminUsersResponse,
+  ListAdminBookingsResponse,
+  CancelAdminSeriesParams,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
-import { verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
+import { verifyRoomMailbox, isGraphConfigured, deleteRoomEvent } from "../lib/graph";
 
 const router = Router();
 
@@ -52,7 +54,7 @@ router.get("/admin/dashboard", requireAuth, requireAdmin, async (req, res): Prom
     db.select({ c: count() }).from(usersTable),
   ]);
 
-  const [bookingsToday, bookingsThisWeek, upcomingBookings] = await Promise.all([
+  const [bookingsToday, bookingsThisWeek, upcomingBookings, recurringBookings] = await Promise.all([
     db.select({ c: count() }).from(bookingsTable).where(
       and(
         eq(bookingsTable.status, "confirmed"),
@@ -73,6 +75,13 @@ router.get("/admin/dashboard", requireAuth, requireAdmin, async (req, res): Prom
         gte(bookingsTable.startAt, now),
       ),
     ),
+    db.select({ c: count() }).from(bookingsTable).where(
+      and(
+        eq(bookingsTable.status, "confirmed"),
+        gte(bookingsTable.startAt, now),
+        isNotNull(bookingsTable.recurringGroupId),
+      ),
+    ),
   ]);
 
   const response = GetAdminDashboardResponse.parse({
@@ -82,6 +91,7 @@ router.get("/admin/dashboard", requireAuth, requireAdmin, async (req, res): Prom
     bookingsThisWeek: bookingsThisWeek[0]?.c ?? 0,
     upcomingBookings: upcomingBookings[0]?.c ?? 0,
     totalUsers: totalUsers[0]?.c ?? 0,
+    recurringBookings: recurringBookings[0]?.c ?? 0,
   });
 
   res.json(response);
@@ -371,6 +381,127 @@ router.put("/admin/settings", requireAuth, requireAdmin, async (req, res): Promi
     minBookingMinutes: updated.minBookingMinutes,
     maxBookingMinutes: updated.maxBookingMinutes,
   }));
+});
+
+// GET /admin/bookings
+router.get("/admin/bookings", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
+  const bookings = await db
+    .select({
+      id: bookingsTable.id,
+      roomId: bookingsTable.roomId,
+      roomName: roomsTable.displayName,
+      title: bookingsTable.title,
+      startAt: bookingsTable.startAt,
+      endAt: bookingsTable.endAt,
+      status: bookingsTable.status,
+      bookedByName: bookingsTable.bookedByName,
+      bookedByEmail: bookingsTable.bookedByEmail,
+      seatsNeeded: bookingsTable.seatsNeeded,
+      setupConfig: bookingsTable.setupConfig,
+      notes: bookingsTable.notes,
+      recurringGroupId: bookingsTable.recurringGroupId,
+      createdAt: bookingsTable.createdAt,
+    })
+    .from(bookingsTable)
+    .leftJoin(roomsTable, eq(bookingsTable.roomId, roomsTable.id))
+    .orderBy(bookingsTable.startAt);
+
+  // Compute series counts for recurring groups
+  const groupIds = [...new Set(bookings.filter(b => b.recurringGroupId).map(b => b.recurringGroupId!))];
+  const seriesCountMap = new Map<string, number>();
+  if (groupIds.length > 0) {
+    const counts = await db
+      .select({
+        recurringGroupId: bookingsTable.recurringGroupId,
+        c: count(),
+      })
+      .from(bookingsTable)
+      .where(
+        and(
+          inArray(bookingsTable.recurringGroupId, groupIds),
+          eq(bookingsTable.status, "confirmed"),
+        ),
+      )
+      .groupBy(bookingsTable.recurringGroupId);
+    for (const row of counts) {
+      if (row.recurringGroupId) seriesCountMap.set(row.recurringGroupId, row.c);
+    }
+  }
+
+  const formatted = bookings.map(b => ({
+    id: b.id,
+    roomId: b.roomId,
+    roomName: b.roomName ?? "Unknown Room",
+    title: b.title,
+    startAt: b.startAt.toISOString(),
+    endAt: b.endAt.toISOString(),
+    status: b.status,
+    bookedByName: b.bookedByName,
+    bookedByEmail: b.bookedByEmail,
+    seatsNeeded: b.seatsNeeded,
+    setupConfig: b.setupConfig ?? undefined,
+    notes: b.notes ?? null,
+    recurringGroupId: b.recurringGroupId ?? null,
+    seriesCount: b.recurringGroupId ? seriesCountMap.get(b.recurringGroupId) : undefined,
+    createdAt: b.createdAt.toISOString(),
+  }));
+
+  res.json(ListAdminBookingsResponse.parse(formatted));
+});
+
+// DELETE /admin/bookings/series/:groupId
+router.delete("/admin/bookings/series/:groupId", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const params = CancelAdminSeriesParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const { groupId } = params.data;
+  const now = new Date();
+
+  const seriesBookings = await db.select().from(bookingsTable).where(
+    and(
+      eq(bookingsTable.recurringGroupId, groupId),
+      eq(bookingsTable.status, "confirmed"),
+      gte(bookingsTable.startAt, now),
+    ),
+  );
+
+  if (seriesBookings.length === 0) {
+    res.status(404).json({ error: "No future confirmed bookings found in this series." });
+    return;
+  }
+
+  // Load rooms for Graph cleanup
+  const roomIds = [...new Set(seriesBookings.map(b => b.roomId))];
+  const rooms = await db.select().from(roomsTable).where(inArray(roomsTable.id, roomIds));
+  const roomMap = new Map(rooms.map(r => [r.id, r]));
+
+  // Delete Graph calendar events if configured
+  for (const b of seriesBookings) {
+    if (b.m365EventId) {
+      const room = roomMap.get(b.roomId);
+      if (room) {
+        try {
+          await deleteRoomEvent(room.mailboxAddress, b.m365EventId);
+        } catch {
+          res.status(502).json({
+            error: "Could not remove one or more Microsoft 365 calendar events. The series was not cancelled. Please try again or contact an administrator.",
+          });
+          return;
+        }
+      }
+    }
+  }
+
+  const bookingIds = seriesBookings.map(b => b.id);
+  await db.update(bookingsTable)
+    .set({ status: "cancelled" })
+    .where(inArray(bookingsTable.id, bookingIds));
+
+  req.log.info({ groupId, count: bookingIds.length }, "Admin cancelled recurring series");
+  res.sendStatus(204);
 });
 
 // GET /admin/users

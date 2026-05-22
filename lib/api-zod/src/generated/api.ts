@@ -305,7 +305,39 @@ export const GetAdminDashboardResponse = zod.object({
   "bookingsToday": zod.number(),
   "bookingsThisWeek": zod.number(),
   "upcomingBookings": zod.number(),
-  "totalUsers": zod.number().optional()
+  "totalUsers": zod.number().optional(),
+  "recurringBookings": zod.number().optional()
+})
+
+
+/**
+ * @summary List all bookings (admin view with series info)
+ */
+export const ListAdminBookingsResponseItem = zod.object({
+  "id": zod.number(),
+  "roomId": zod.number(),
+  "roomName": zod.string(),
+  "title": zod.string(),
+  "startAt": zod.coerce.date(),
+  "endAt": zod.coerce.date(),
+  "status": zod.enum(["confirmed", "cancelled"]),
+  "bookedByName": zod.string(),
+  "bookedByEmail": zod.string(),
+  "seatsNeeded": zod.number().optional(),
+  "setupConfig": zod.string().optional(),
+  "notes": zod.string().nullish(),
+  "recurringGroupId": zod.string().nullish(),
+  "seriesCount": zod.number().optional(),
+  "createdAt": zod.coerce.date()
+})
+export const ListAdminBookingsResponse = zod.array(ListAdminBookingsResponseItem)
+
+
+/**
+ * @summary Cancel all future bookings in a recurring series (admin)
+ */
+export const CancelAdminSeriesParams = zod.object({
+  "groupId": zod.string()
 })
 
 

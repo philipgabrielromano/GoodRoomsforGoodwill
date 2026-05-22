@@ -6,6 +6,8 @@ import {
   useGetAdminDashboard,
   useListAdminRooms,
   useListAdminContacts,
+  useListAdminBookings,
+  useCancelAdminSeries,
   useGetBranding,
   useGetGlobalSettings,
   useUpdateBranding,
@@ -18,7 +20,9 @@ import {
   getListAdminRoomsQueryKey,
   getListAdminContactsQueryKey,
   getGetAdminDashboardQueryKey,
+  getListAdminBookingsQueryKey,
   type Room,
+  type AdminBooking,
 } from "@workspace/api-client-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,7 +41,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 
 export default function Admin() {
@@ -64,8 +69,9 @@ export default function Admin() {
       <AdminStats />
 
       <Tabs defaultValue="rooms" className="w-full">
-        <TabsList className="grid w-full grid-cols-4 max-w-2xl mb-8">
+        <TabsList className="grid w-full grid-cols-5 max-w-3xl mb-8">
           <TabsTrigger value="rooms" className="gap-2"><Building className="h-4 w-4" /> Spaces</TabsTrigger>
+          <TabsTrigger value="bookings" className="gap-2"><CalendarDays className="h-4 w-4" /> Bookings</TabsTrigger>
           <TabsTrigger value="contacts" className="gap-2"><Users className="h-4 w-4" /> Contacts</TabsTrigger>
           <TabsTrigger value="branding" className="gap-2"><Paintbrush className="h-4 w-4" /> Branding</TabsTrigger>
           <TabsTrigger value="settings" className="gap-2"><Settings className="h-4 w-4" /> Settings</TabsTrigger>
@@ -73,6 +79,9 @@ export default function Admin() {
 
         <TabsContent value="rooms" className="animate-in fade-in">
           <RoomsManager />
+        </TabsContent>
+        <TabsContent value="bookings" className="animate-in fade-in">
+          <BookingsManager />
         </TabsContent>
         <TabsContent value="contacts" className="animate-in fade-in">
           <ContactsManager />
@@ -92,12 +101,15 @@ function AdminStats() {
   const { data: dashboard, isLoading } = useGetAdminDashboard();
   if (isLoading) return <div className="h-24 bg-muted animate-pulse rounded-xl" />;
   if (!dashboard) return null;
+  const oneOffUpcoming = (dashboard.upcomingBookings ?? 0) - (dashboard.recurringBookings ?? 0);
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
       {[
         { value: `${dashboard.activeRooms} / ${dashboard.totalRooms}`, label: "Active Spaces" },
         { value: dashboard.bookingsToday, label: "Bookings Today" },
         { value: dashboard.upcomingBookings, label: "Upcoming" },
+        { value: oneOffUpcoming >= 0 ? oneOffUpcoming : 0, label: "One-off" },
+        { value: dashboard.recurringBookings ?? 0, label: "Recurring" },
         { value: dashboard.totalUsers ?? 0, label: "Total Users" },
       ].map(({ value, label }) => (
         <Card key={label}>
@@ -108,6 +120,176 @@ function AdminStats() {
         </Card>
       ))}
     </div>
+  );
+}
+
+function BookingsManager() {
+  const qc = useQueryClient();
+  const { data: bookings, isLoading } = useListAdminBookings();
+  const cancelSeries = useCancelAdminSeries();
+
+  const [cancelTarget, setCancelTarget] = useState<{ groupId: string; title: string; count: number } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "cancelled">("confirmed");
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminBookingsQueryKey() });
+    qc.invalidateQueries({ queryKey: getGetAdminDashboardQueryKey() });
+  };
+
+  const handleCancelSeries = async () => {
+    if (!cancelTarget) return;
+    try {
+      await cancelSeries.mutateAsync({ groupId: cancelTarget.groupId });
+      toast.success(`Cancelled ${cancelTarget.count} upcoming occurrence${cancelTarget.count !== 1 ? "s" : ""} in series`);
+      invalidate();
+    } catch {
+      toast.error("Failed to cancel series");
+    } finally {
+      setCancelTarget(null);
+    }
+  };
+
+  const filtered = bookings?.filter(b => statusFilter === "all" || b.status === statusFilter) ?? [];
+
+  const recurringCount = bookings?.filter(b => b.recurringGroupId && b.status === "confirmed").length ?? 0;
+  const oneOffCount = bookings?.filter(b => !b.recurringGroupId && b.status === "confirmed").length ?? 0;
+
+  if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <div className="flex items-center gap-2">
+          <Badge variant="outline" className="gap-1 text-sm py-1 px-3">
+            <RefreshCw className="h-3 w-3" /> {recurringCount} recurring
+          </Badge>
+          <Badge variant="outline" className="gap-1 text-sm py-1 px-3">
+            <CalendarDays className="h-3 w-3" /> {oneOffCount} one-off
+          </Badge>
+        </div>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-sm text-muted-foreground">Filter:</span>
+          {(["confirmed", "cancelled", "all"] as const).map(f => (
+            <button
+              key={f}
+              onClick={() => setStatusFilter(f)}
+              className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors capitalize ${
+                statusFilter === f
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-background text-muted-foreground border-border hover:border-primary"
+              }`}
+            >
+              {f}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>All Bookings</CardTitle>
+          <CardDescription>View and manage all bookings. Recurring series are grouped and labeled.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          {filtered.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">No bookings found.</div>
+          ) : (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Title</th>
+                    <th className="px-4 py-3 font-medium">Room</th>
+                    <th className="px-4 py-3 font-medium">Start</th>
+                    <th className="px-4 py-3 font-medium">Booked By</th>
+                    <th className="px-4 py-3 font-medium">Series</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((booking) => (
+                    <tr key={booking.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium max-w-[180px] truncate">{booking.title}</td>
+                      <td className="px-4 py-3">{booking.roomName}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {new Date(booking.startAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="leading-tight">
+                          <div>{booking.bookedByName}</div>
+                          <div className="text-xs text-muted-foreground">{booking.bookedByEmail}</div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {booking.recurringGroupId ? (
+                          <div className="flex flex-col gap-0.5">
+                            <Badge variant="secondary" className="text-xs w-fit gap-1">
+                              <RefreshCw className="h-2.5 w-2.5" />
+                              {booking.seriesCount ?? "?"} in series
+                            </Badge>
+                            <span className="text-xs text-muted-foreground font-mono truncate max-w-[100px]" title={booking.recurringGroupId}>
+                              {booking.recurringGroupId.slice(0, 8)}…
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">One-off</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                          booking.status === "confirmed"
+                            ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                            : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
+                        }`}>
+                          {booking.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        {booking.recurringGroupId && booking.status === "confirmed" && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive gap-1 whitespace-nowrap"
+                            onClick={() => setCancelTarget({
+                              groupId: booking.recurringGroupId!,
+                              title: booking.title,
+                              count: booking.seriesCount ?? 1,
+                            })}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Cancel Series
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <AlertDialog open={!!cancelTarget} onOpenChange={open => !open && setCancelTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel entire series?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will cancel all {cancelTarget?.count ?? ""} upcoming occurrence{(cancelTarget?.count ?? 0) !== 1 ? "s" : ""} in the series "{cancelTarget?.title}". Past occurrences will remain in the records. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep Series</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleCancelSeries}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {cancelSeries.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Cancel Series"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

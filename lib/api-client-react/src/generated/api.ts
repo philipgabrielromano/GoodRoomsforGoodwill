@@ -20,6 +20,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AdminBooking,
   AdminContact,
   AdminContactInput,
   AdminDashboard,
@@ -1263,6 +1264,144 @@ export const useCancelBookingSeries = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getCancelBookingSeriesMutationOptions(options));
+    }
+
+export const getListAdminBookingsUrl = () => {
+
+
+
+
+  return `/api/admin/bookings`
+}
+
+/**
+ * @summary List all bookings (admin view with series info)
+ */
+export const listAdminBookings = async ( options?: RequestInit): Promise<AdminBooking[]> => {
+
+  return customFetch<AdminBooking[]>(getListAdminBookingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+export const getListAdminBookingsQueryKey = () => {
+    return [
+    `/api/admin/bookings`
+    ] as const;
+    }
+
+
+export const getListAdminBookingsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminBookings>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminBookings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminBookingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminBookings>>> = ({ signal }) => listAdminBookings({ signal, ...requestOptions });
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminBookings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminBookingsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminBookings>>>
+export type ListAdminBookingsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List all bookings (admin view with series info)
+ */
+
+export function useListAdminBookings<TData = Awaited<ReturnType<typeof listAdminBookings>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminBookings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminBookingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+export const getCancelAdminSeriesUrl = (groupId: string) => {
+
+
+
+
+  return `/api/admin/bookings/series/${groupId}`
+}
+
+/**
+ * @summary Cancel all future bookings in a recurring series (admin)
+ */
+export const cancelAdminSeries = async (groupId: string, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getCancelAdminSeriesUrl(groupId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getCancelAdminSeriesMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelAdminSeries>>, TError,{groupId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof cancelAdminSeries>>, TError,{groupId: string}, TContext> => {
+
+const mutationKey = ['cancelAdminSeries'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof cancelAdminSeries>>, {groupId: string}> = (props) => {
+          const {groupId} = props ?? {};
+
+          return  cancelAdminSeries(groupId,requestOptions)
+        }
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CancelAdminSeriesMutationResult = NonNullable<Awaited<ReturnType<typeof cancelAdminSeries>>>
+
+    export type CancelAdminSeriesMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Cancel all future bookings in a recurring series (admin)
+ */
+export const useCancelAdminSeries = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof cancelAdminSeries>>, TError,{groupId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof cancelAdminSeries>>,
+        TError,
+        {groupId: string},
+        TContext
+      > => {
+      return useMutation(getCancelAdminSeriesMutationOptions(options));
     }
 
 export const getGetAdminDashboardUrl = () => {
