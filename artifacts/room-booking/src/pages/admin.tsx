@@ -9,6 +9,8 @@ import {
   useListAdminContacts,
   useListAdminBookings,
   useCancelAdminSeries,
+  useUpdateBooking,
+  useUpdateBookingSeries,
   useGetBranding,
   useGetGlobalSettings,
   useUpdateBranding,
@@ -40,10 +42,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat } from "lucide-react";
 import { toast } from "sonner";
 
 function M365StatusBadge() {
@@ -169,13 +173,35 @@ function AdminStats() {
   );
 }
 
+const SETUP_LABELS: { value: string; label: string }[] = [
+  { value: "boardroom", label: "Boardroom" },
+  { value: "classroom", label: "Classroom" },
+  { value: "u-shape", label: "U-Shape" },
+  { value: "theatre", label: "Theatre" },
+  { value: "hollow-square", label: "Hollow Square" },
+  { value: "standing", label: "Standing" },
+  { value: "open", label: "Open" },
+];
+
+type BookingEditForm = {
+  title: string;
+  seatsNeeded: number;
+  setupConfig: string;
+  notes: string;
+};
+
 function BookingsManager() {
   const qc = useQueryClient();
   const { data: bookings, isLoading } = useListAdminBookings();
   const cancelSeries = useCancelAdminSeries();
+  const updateBooking = useUpdateBooking();
+  const updateSeries = useUpdateBookingSeries();
 
   const [cancelTarget, setCancelTarget] = useState<{ groupId: string; title: string; count: number } | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "cancelled">("confirmed");
+  const [editingBooking, setEditingBooking] = useState<AdminBooking | null>(null);
+  const [editScope, setEditScope] = useState<"single" | "series">("single");
+  const [editForm, setEditForm] = useState<BookingEditForm>({ title: "", seatsNeeded: 1, setupConfig: "boardroom", notes: "" });
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: getListAdminBookingsQueryKey() });
@@ -194,6 +220,42 @@ function BookingsManager() {
       setCancelTarget(null);
     }
   };
+
+  const openEdit = (booking: AdminBooking, scope: "single" | "series") => {
+    setEditingBooking(booking);
+    setEditScope(scope);
+    setEditForm({
+      title: booking.title,
+      seatsNeeded: booking.seatsNeeded ?? 1,
+      setupConfig: booking.setupConfig ?? "boardroom",
+      notes: booking.notes ?? "",
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingBooking) return;
+    const data = {
+      title: editForm.title,
+      seatsNeeded: editForm.seatsNeeded,
+      setupConfig: editForm.setupConfig,
+      notes: editForm.notes || null,
+    };
+    try {
+      if (editScope === "series") {
+        await updateSeries.mutateAsync({ id: editingBooking.id, data });
+        toast.success("Series updated", { description: "All future occurrences have been updated." });
+      } else {
+        await updateBooking.mutateAsync({ id: editingBooking.id, data });
+        toast.success("Booking updated");
+      }
+      invalidate();
+      setEditingBooking(null);
+    } catch {
+      toast.error("Failed to update booking");
+    }
+  };
+
+  const isSaving = updateBooking.isPending || updateSeries.isPending;
 
   const filtered = bookings?.filter(b => statusFilter === "all" || b.status === statusFilter) ?? [];
 
@@ -292,20 +354,42 @@ function BookingsManager() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        {booking.recurringGroupId && booking.status === "confirmed" && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-destructive gap-1 whitespace-nowrap"
-                            onClick={() => setCancelTarget({
-                              groupId: booking.recurringGroupId!,
-                              title: booking.title,
-                              count: booking.seriesCount ?? 1,
-                            })}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Cancel Series
-                          </Button>
-                        )}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {booking.status === "confirmed" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="gap-1 whitespace-nowrap"
+                              onClick={() => openEdit(booking, "single")}
+                            >
+                              <Pencil className="h-3.5 w-3.5" /> Edit
+                            </Button>
+                          )}
+                          {booking.recurringGroupId && booking.status === "confirmed" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="gap-1 whitespace-nowrap"
+                              onClick={() => openEdit(booking, "series")}
+                            >
+                              <Repeat className="h-3.5 w-3.5" /> Edit Series
+                            </Button>
+                          )}
+                          {booking.recurringGroupId && booking.status === "confirmed" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive gap-1 whitespace-nowrap"
+                              onClick={() => setCancelTarget({
+                                groupId: booking.recurringGroupId!,
+                                title: booking.title,
+                                count: booking.seriesCount ?? 1,
+                              })}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Cancel Series
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -315,6 +399,77 @@ function BookingsManager() {
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={!!editingBooking} onOpenChange={open => { if (!open) setEditingBooking(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{editScope === "series" ? "Edit series" : "Edit booking"}</DialogTitle>
+            <DialogDescription>
+              {editScope === "series"
+                ? `Changes will be applied to all future occurrences in the series "${editingBooking?.title ?? ""}".`
+                : `Editing "${editingBooking?.title ?? ""}" in ${editingBooking?.roomName ?? ""}.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-edit-title">Title</Label>
+              <Input
+                id="admin-edit-title"
+                value={editForm.title}
+                onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
+                placeholder="Meeting title"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-edit-seats">Seats needed</Label>
+              <Input
+                id="admin-edit-seats"
+                type="number"
+                min={1}
+                value={editForm.seatsNeeded}
+                onChange={e => setEditForm(f => ({ ...f, seatsNeeded: Math.max(1, parseInt(e.target.value) || 1) }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-edit-setup">Setup configuration</Label>
+              <Select value={editForm.setupConfig} onValueChange={v => setEditForm(f => ({ ...f, setupConfig: v }))}>
+                <SelectTrigger id="admin-edit-setup">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {SETUP_LABELS.map(opt => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="admin-edit-notes">Notes</Label>
+              <Textarea
+                id="admin-edit-notes"
+                value={editForm.notes}
+                onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))}
+                placeholder="Any additional notes (optional)"
+                rows={3}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingBooking(null)} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveEdit} disabled={isSaving || !editForm.title.trim()}>
+              {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={!!cancelTarget} onOpenChange={open => !open && setCancelTarget(null)}>
         <AlertDialogContent>
