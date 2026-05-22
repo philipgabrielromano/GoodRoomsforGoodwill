@@ -26,7 +26,7 @@ function getCredential(): ClientSecretCredential {
   return credential;
 }
 
-async function getToken(): Promise<string> {
+export async function getToken(): Promise<string> {
   const cred = getCredential();
   const tokenResponse = await cred.getToken("https://graph.microsoft.com/.default");
   return tokenResponse.token;

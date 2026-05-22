@@ -23,7 +23,7 @@ import {
   CancelAdminSeriesParams,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
-import { verifyRoomMailbox, isGraphConfigured, deleteRoomEvent } from "../lib/graph";
+import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
 
 const router = Router();
 
@@ -502,6 +502,30 @@ router.delete("/admin/bookings/series/:groupId", requireAuth, requireAdmin, asyn
 
   req.log.info({ groupId, count: bookingIds.length }, "Admin cancelled recurring series");
   res.sendStatus(204);
+});
+
+// GET /admin/m365-status
+router.get("/admin/m365-status", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
+  if (!isGraphConfigured()) {
+    res.json({ status: "not_configured", message: "Microsoft 365 credentials are not set." });
+    return;
+  }
+
+  try {
+    const token = await getToken();
+    const response = await fetch("https://graph.microsoft.com/v1.0/organization?$top=1&$select=id", {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (response.ok) {
+      res.json({ status: "connected" });
+    } else {
+      const text = await response.text();
+      res.json({ status: "error", message: `Graph probe returned ${response.status}: ${text.slice(0, 120)}` });
+    }
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    res.json({ status: "error", message: message.slice(0, 200) });
+  }
 });
 
 // GET /admin/users

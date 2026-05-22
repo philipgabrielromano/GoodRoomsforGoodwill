@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import {
   useGetAdminDashboard,
+  useGetAdminM365Status,
   useListAdminRooms,
   useListAdminContacts,
   useListAdminBookings,
@@ -42,8 +43,48 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle } from "lucide-react";
 import { toast } from "sonner";
+
+function M365StatusBadge() {
+  const { data, isLoading } = useGetAdminM365Status();
+
+  if (isLoading) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground border border-border">
+        <Loader2 className="h-3 w-3 animate-spin" />
+        M365 Checking…
+      </span>
+    );
+  }
+
+  if (!data) return null;
+
+  if (data.status === "connected") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 border border-green-200 dark:border-green-800" title="Microsoft 365 integration is active">
+        <CheckCircle2 className="h-3 w-3" />
+        M365 Connected
+      </span>
+    );
+  }
+
+  if (data.status === "error") {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800" title={data.message ?? "Microsoft 365 integration error"}>
+        <XCircle className="h-3 w-3" />
+        M365 Error
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground border border-border" title="Microsoft 365 credentials are not configured">
+      <MinusCircle className="h-3 w-3" />
+      M365 Not Configured
+    </span>
+  );
+}
 
 export default function Admin() {
   const { user, isLoading: authLoading } = useAuth();
@@ -61,9 +102,14 @@ export default function Admin() {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Admin Dashboard</h1>
-        <p className="text-muted-foreground mt-1">Manage spaces, settings, and platform branding.</p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Admin Dashboard</h1>
+          <p className="text-muted-foreground mt-1">Manage spaces, settings, and platform branding.</p>
+        </div>
+        <div className="pt-1">
+          <M365StatusBadge />
+        </div>
       </div>
 
       <AdminStats />
