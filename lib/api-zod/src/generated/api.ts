@@ -291,11 +291,14 @@ export const UpdateBookingParams = zod.object({
 
 
 
+
 export const UpdateBookingBody = zod.object({
   "title": zod.string().min(1).optional(),
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
-  "notes": zod.string().nullish()
+  "notes": zod.string().nullish(),
+  "extendOccurrences": zod.number().min(1).optional().describe('Series-only. Add this many additional occurrences to the end of the recurring series,\ncontinuing the existing cadence (weekday(s) and time-of-day). Only valid on\nPATCH \/bookings\/{id}\/series. Cannot be combined with newEndDate.\n'),
+  "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n')
 }).describe('Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.')
 
 export const UpdateBookingResponse = zod.object({
@@ -336,11 +339,14 @@ export const UpdateBookingSeriesParams = zod.object({
 
 
 
+
 export const UpdateBookingSeriesBody = zod.object({
   "title": zod.string().min(1).optional(),
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
-  "notes": zod.string().nullish()
+  "notes": zod.string().nullish(),
+  "extendOccurrences": zod.number().min(1).optional().describe('Series-only. Add this many additional occurrences to the end of the recurring series,\ncontinuing the existing cadence (weekday(s) and time-of-day). Only valid on\nPATCH \/bookings\/{id}\/series. Cannot be combined with newEndDate.\n'),
+  "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n')
 }).describe('Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.')
 
 export const UpdateBookingSeriesResponse = zod.object({

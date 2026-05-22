@@ -41,6 +41,8 @@ type EditForm = {
   notes: string;
 };
 
+type EndConditionMode = "none" | "extend" | "endDate";
+
 export default function Bookings() {
   const { user, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
@@ -63,6 +65,9 @@ export default function Bookings() {
   const [editSeries, setEditSeries] = useState(false);
   const [showSeriesChoice, setShowSeriesChoice] = useState(false);
   const [pendingEditBooking, setPendingEditBooking] = useState<Booking | null>(null);
+  const [endConditionMode, setEndConditionMode] = useState<EndConditionMode>("none");
+  const [extendCount, setExtendCount] = useState<number>(1);
+  const [newEndDate, setNewEndDate] = useState<string>("");
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -111,28 +116,68 @@ export default function Bookings() {
       setupConfig: booking.setupConfig,
       notes: booking.notes ?? "",
     });
+    setEndConditionMode("none");
+    setExtendCount(1);
+    // Default end date input to the latest known occurrence date in the series
+    if (series && booking.recurringGroupId && bookings) {
+      const latest = bookings
+        .filter(b => b.recurringGroupId === booking.recurringGroupId && b.status === "confirmed")
+        .reduce<string | null>((acc, b) => (!acc || b.startAt > acc ? b.startAt : acc), null);
+      setNewEndDate(latest ? latest.slice(0, 10) : "");
+    } else {
+      setNewEndDate("");
+    }
   };
 
   const handleSaveEdit = async () => {
     if (!editingBooking) return;
-    const data = {
+    const data: {
+      title: string;
+      seatsNeeded: number;
+      setupConfig: string;
+      notes: string | null;
+      extendOccurrences?: number;
+      newEndDate?: string;
+    } = {
       title: editForm.title,
       seatsNeeded: editForm.seatsNeeded,
       setupConfig: editForm.setupConfig,
       notes: editForm.notes || null,
     };
+    if (editSeries) {
+      if (endConditionMode === "extend") {
+        if (!extendCount || extendCount < 1) {
+          toast.error("Enter how many occurrences to add");
+          return;
+        }
+        data.extendOccurrences = extendCount;
+      } else if (endConditionMode === "endDate") {
+        if (!newEndDate) {
+          toast.error("Pick a new end date for the series");
+          return;
+        }
+        data.newEndDate = newEndDate;
+      }
+    }
     try {
       if (editSeries) {
         await updateSeriesMutation.mutateAsync({ id: editingBooking.id, data });
-        toast.success("Series updated", { description: "All future occurrences have been updated." });
+        const suffix =
+          endConditionMode === "extend"
+            ? ` ${extendCount} occurrence${extendCount === 1 ? "" : "s"} added.`
+            : endConditionMode === "endDate"
+              ? " Series end updated."
+              : " All future occurrences have been updated.";
+        toast.success("Series updated", { description: suffix.trim() });
       } else {
         await updateMutation.mutateAsync({ id: editingBooking.id, data });
         toast.success("Booking updated");
       }
       queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
       setEditingBooking(null);
-    } catch {
-      toast.error("Failed to update booking");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to update booking";
+      toast.error(msg);
     }
   };
 
@@ -407,6 +452,51 @@ export default function Bookings() {
                 rows={3}
               />
             </div>
+
+            {editSeries && (
+              <div className="space-y-2 pt-2 border-t">
+                <Label>Change end of series</Label>
+                <p className="text-xs text-muted-foreground">
+                  Add more occurrences, or set a new last date. Future occurrences past the new date are cancelled; new ones are added following the same weekday and time pattern.
+                </p>
+                <Select value={endConditionMode} onValueChange={v => setEndConditionMode(v as EndConditionMode)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">Don't change end</SelectItem>
+                    <SelectItem value="extend">Add more occurrences</SelectItem>
+                    <SelectItem value="endDate">Set a new last date</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {endConditionMode === "extend" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-extend-count">Occurrences to add</Label>
+                    <Input
+                      id="edit-extend-count"
+                      type="number"
+                      min={1}
+                      max={104}
+                      value={extendCount}
+                      onChange={e => setExtendCount(Math.max(1, Math.min(104, parseInt(e.target.value) || 1)))}
+                    />
+                  </div>
+                )}
+
+                {endConditionMode === "endDate" && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="edit-new-end-date">New last date</Label>
+                    <Input
+                      id="edit-new-end-date"
+                      type="date"
+                      value={newEndDate}
+                      onChange={e => setNewEndDate(e.target.value)}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <DialogFooter>

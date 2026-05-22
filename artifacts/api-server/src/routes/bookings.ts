@@ -519,6 +519,13 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  if (body.data.extendOccurrences !== undefined || body.data.newEndDate !== undefined) {
+    res.status(400).json({
+      error: "extendOccurrences and newEndDate are only valid on PATCH /bookings/:id/series.",
+    });
+    return;
+  }
+
   const updates: Partial<typeof bookingsTable.$inferInsert> = {};
   if (body.data.title !== undefined) updates.title = body.data.title;
   if (body.data.seatsNeeded !== undefined) updates.seatsNeeded = body.data.seatsNeeded;
@@ -614,14 +621,285 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   if ("notes" in body.data) updates.notes = body.data.notes ?? null;
 
   const seriesIds = seriesBookings.map(b => b.id);
-  await db.update(bookingsTable).set(updates).where(inArray(bookingsTable.id, seriesIds));
+  if (Object.keys(updates).length > 0) {
+    await db.update(bookingsTable).set(updates).where(inArray(bookingsTable.id, seriesIds));
+  }
 
-  const updatedSeries = await db.select().from(bookingsTable).where(inArray(bookingsTable.id, seriesIds));
+  // ─── End-condition change (extend / shorten the series) ────────────────────
+  const { extendOccurrences, newEndDate } = body.data;
+  if (extendOccurrences !== undefined && newEndDate !== undefined) {
+    res.status(400).json({ error: "Provide either extendOccurrences or newEndDate, not both." });
+    return;
+  }
+
+  let extensionWarning: string | null = null;
+  if (extendOccurrences !== undefined || newEndDate !== undefined) {
+    // Load ALL bookings in the series (past + future) to derive cadence
+    const allSeriesBookings = await db.select().from(bookingsTable).where(
+      and(
+        eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+        eq(bookingsTable.status, "confirmed"),
+      ),
+    );
+
+    const newEndBoundary = newEndDate ? new Date(newEndDate) : null;
+    if (newEndBoundary) newEndBoundary.setHours(23, 59, 59, 999);
+
+    // ─── Shorten: cancel future occurrences past newEndDate ──────────────────
+    if (newEndBoundary) {
+      const toCancel = allSeriesBookings.filter(
+        b => b.startAt > now && b.startAt > newEndBoundary,
+      );
+      if (toCancel.length > 0) {
+        const cancelRoomIds = [...new Set(toCancel.map(b => b.roomId))];
+        const cancelRooms = await db.select().from(roomsTable).where(inArray(roomsTable.id, cancelRoomIds));
+        const cancelRoomMap = new Map(cancelRooms.map(r => [r.id, r]));
+
+        for (const b of toCancel) {
+          if (b.m365EventId && isGraphConfigured()) {
+            const r = cancelRoomMap.get(b.roomId);
+            if (r) {
+              try {
+                await deleteRoomEvent(r.mailboxAddress, b.m365EventId);
+              } catch (err) {
+                const errMsg = err instanceof Error ? err.message : String(err);
+                await logGraphFailure(
+                  "delete",
+                  r.id,
+                  b.id,
+                  `Failed to delete Microsoft 365 event while shortening series. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}). Error: ${errMsg}`,
+                );
+                sendGraphFailureNotification(
+                  "delete",
+                  r.id,
+                  r.displayName,
+                  r.mailboxAddress,
+                  `Series shortening failed.\nBooking title: "${b.title}"\nBooked by: ${b.bookedByName} (${b.bookedByEmail})\nStart: ${b.startAt.toISOString()}\nEnd: ${b.endAt.toISOString()}\nM365 Event ID: ${b.m365EventId}`,
+                ).catch(() => {});
+                res.status(502).json({
+                  error: "Could not remove one or more Microsoft 365 calendar events while shortening the series. No occurrences were cancelled. Please try again or contact an administrator.",
+                });
+                return;
+              }
+            }
+          }
+        }
+
+        await db.delete(bookingsTable).where(inArray(bookingsTable.id, toCancel.map(b => b.id)));
+      }
+    }
+
+    // ─── Extend: derive cadence per room and add new occurrences ─────────────
+    // Reload remaining bookings after any shortening above
+    const remainingSeries = await db.select().from(bookingsTable).where(
+      and(
+        eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+        eq(bookingsTable.status, "confirmed"),
+      ),
+    );
+
+    // Group by room
+    const byRoom = new Map<number, typeof remainingSeries>();
+    for (const b of remainingSeries) {
+      const arr = byRoom.get(b.roomId) ?? [];
+      arr.push(b);
+      byRoom.set(b.roomId, arr);
+    }
+
+    const extensionRoomIds = [...byRoom.keys()];
+    const extensionRooms = extensionRoomIds.length > 0
+      ? await db.select().from(roomsTable).where(inArray(roomsTable.id, extensionRoomIds))
+      : [];
+    const extensionRoomMap = new Map(extensionRooms.map(r => [r.id, r]));
+
+    const [settingsRows] = await Promise.all([
+      db.select().from(settingsTable).limit(1),
+    ]);
+    const settings = settingsRows[0];
+    const maxBookingDate = settings?.bookingWindowDays
+      ? new Date(Date.now() + settings.bookingWindowDays * 24 * 60 * 60 * 1000)
+      : null;
+
+    type NewOcc = { roomId: number; start: Date; end: Date };
+    const plannedPerRoom = new Map<number, NewOcc[]>();
+
+    for (const [roomId, bookings] of byRoom.entries()) {
+      const sorted = [...bookings].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+      if (sorted.length === 0) continue;
+
+      // Derive cadence: map weekday → {hours, minutes, durationMs} from existing occurrences
+      const weekdayPattern = new Map<number, { hours: number; minutes: number; durationMs: number }>();
+      for (const occ of sorted) {
+        const wd = occ.startAt.getDay();
+        if (!weekdayPattern.has(wd)) {
+          weekdayPattern.set(wd, {
+            hours: occ.startAt.getHours(),
+            minutes: occ.startAt.getMinutes(),
+            durationMs: occ.endAt.getTime() - occ.startAt.getTime(),
+          });
+        }
+      }
+
+      const lastOcc = sorted[sorted.length - 1];
+      const planned: NewOcc[] = [];
+
+      // Walk day-by-day starting from the day after the last occurrence
+      const cursor = new Date(lastOcc.startAt);
+      cursor.setHours(0, 0, 0, 0);
+      cursor.setDate(cursor.getDate() + 1);
+
+      const targetCount = extendOccurrences ?? Infinity;
+      // Safety cap: never plan more than 104 new occurrences per room in one edit
+      const safetyCap = 104;
+      const remainingCap = Math.max(0, safetyCap - bookings.length);
+
+      // Walk at most ~2 years of days to avoid runaway loops
+      const walkLimitMs = cursor.getTime() + 2 * 365 * 24 * 60 * 60 * 1000;
+
+      while (
+        planned.length < targetCount &&
+        planned.length < remainingCap &&
+        cursor.getTime() < walkLimitMs
+      ) {
+        if (newEndBoundary && cursor > newEndBoundary) break;
+
+        const pat = weekdayPattern.get(cursor.getDay());
+        if (pat) {
+          const start = new Date(cursor);
+          start.setHours(pat.hours, pat.minutes, 0, 0);
+          const end = new Date(start.getTime() + pat.durationMs);
+
+          // Booking-window check
+          if (maxBookingDate && start > maxBookingDate) {
+            extensionWarning = `Some new occurrences were skipped because they fell outside the ${settings?.bookingWindowDays}-day booking window.`;
+            break;
+          }
+
+          planned.push({ roomId, start, end });
+        }
+        cursor.setDate(cursor.getDate() + 1);
+      }
+
+      if (planned.length > 0) plannedPerRoom.set(roomId, planned);
+    }
+
+    // Check local conflicts for planned occurrences
+    if (plannedPerRoom.size > 0) {
+      const plannedRoomIds = [...plannedPerRoom.keys()];
+      const existingForCheck = await db.select().from(bookingsTable).where(
+        and(
+          inArray(bookingsTable.roomId, plannedRoomIds),
+          eq(bookingsTable.status, "confirmed"),
+        ),
+      );
+
+      for (const [roomId, planned] of plannedPerRoom.entries()) {
+        const room = extensionRoomMap.get(roomId);
+        if (!room) continue;
+        const effectiveBufferMinutes =
+          room.bufferMinutes > 0 ? room.bufferMinutes : (settings?.defaultBufferMinutes ?? 0);
+        const bufferMs = effectiveBufferMinutes * 60 * 1000;
+
+        const roomExisting = existingForCheck.filter(b => b.roomId === roomId);
+        for (const occ of planned) {
+          for (const ex of roomExisting) {
+            const exEnd = new Date(ex.endAt.getTime() + bufferMs);
+            const newEndWithBuffer = new Date(occ.end.getTime() + bufferMs);
+            if (occ.start < exEnd && newEndWithBuffer > ex.startAt) {
+              res.status(409).json({
+                error: `Cannot extend series: new occurrence on ${occ.start.toISOString().slice(0, 10)} conflicts with an existing booking for "${room.displayName}".`,
+              });
+              return;
+            }
+          }
+        }
+      }
+
+      // Graph: create events and capture IDs; rollback on any failure
+      const roomList = [...plannedPerRoom.keys()].map(id => extensionRoomMap.get(id)!).filter(Boolean);
+      const plannedFlat: NewOcc[] = [...plannedPerRoom.entries()].flatMap(([, occs]) => occs);
+      const createdEventIds: Array<string | null> = plannedFlat.map(() => null);
+
+      const graphEnabled = isGraphConfigured();
+      if (graphEnabled) {
+        for (let i = 0; i < plannedFlat.length; i++) {
+          const occ = plannedFlat[i];
+          const room = extensionRoomMap.get(occ.roomId);
+          if (!room) continue;
+          const eventBody =
+            `Booked via Room Booking system.\nSetup: ${booking.setupConfig}\nSeats needed: ${booking.seatsNeeded}` +
+            `${booking.notes ? `\nNotes: ${booking.notes}` : ""}` +
+            `\n\nBooker: ${booking.bookedByName} <${booking.bookedByEmail}>`;
+
+          const eventId = await createRoomEvent(
+            room.mailboxAddress,
+            updates.title ?? booking.title,
+            occ.start.toISOString(),
+            occ.end.toISOString(),
+            booking.bookedByName,
+            booking.bookedByEmail,
+            eventBody,
+          );
+
+          if (!eventId) {
+            // Rollback any already-created events
+            for (let j = 0; j < i; j++) {
+              const prior = plannedFlat[j];
+              const priorEv = createdEventIds[j];
+              const priorRoom = extensionRoomMap.get(prior.roomId);
+              if (priorEv && priorRoom) {
+                try { await deleteRoomEvent(priorRoom.mailboxAddress, priorEv); } catch { /* best effort */ }
+              }
+            }
+            await logGraphFailure(
+              "create",
+              room.id,
+              null,
+              `Failed to create Microsoft 365 event while extending series "${booking.title}" in "${room.displayName}" on ${occ.start.toISOString()}.`,
+            );
+            res.status(502).json({
+              error: "Failed to create a Microsoft 365 calendar event for the new occurrence. No new occurrences were added. Please try again.",
+            });
+            return;
+          }
+          createdEventIds[i] = eventId;
+        }
+      }
+      void roomList;
+
+      // Insert all new bookings
+      const insertValues = plannedFlat.map((occ, i) => ({
+        bookedByName: booking.bookedByName,
+        roomId: occ.roomId,
+        bookedByEmail: booking.bookedByEmail,
+        isTenantUser: booking.isTenantUser,
+        userId: booking.userId,
+        title: updates.title ?? booking.title,
+        startAt: occ.start,
+        endAt: occ.end,
+        seatsNeeded: updates.seatsNeeded ?? booking.seatsNeeded,
+        setupConfig: updates.setupConfig ?? booking.setupConfig,
+        notes: "notes" in updates ? (updates.notes ?? null) : booking.notes,
+        status: "confirmed" as const,
+        m365EventId: createdEventIds[i],
+        recurringGroupId: booking.recurringGroupId,
+      }));
+      if (insertValues.length > 0) {
+        await db.insert(bookingsTable).values(insertValues);
+      }
+    }
+  }
+
+  // Refresh series rooms (set may have changed after extension/shortening)
+  const updatedSeries = await db.select().from(bookingsTable).where(
+    eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+  );
   const seriesRoomIds = [...new Set(updatedSeries.map(b => b.roomId))];
   const seriesRooms = seriesRoomIds.length > 0
     ? await db.select().from(roomsTable).where(inArray(roomsTable.id, seriesRoomIds))
     : [];
   const seriesRoomMap = new Map(seriesRooms.map(r => [r.id, r]));
+  void extensionWarning;
 
   // Sync Microsoft 365 calendar events for each future occurrence when title or notes changed
   const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;

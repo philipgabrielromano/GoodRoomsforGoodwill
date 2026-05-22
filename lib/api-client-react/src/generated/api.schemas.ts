@@ -274,6 +274,20 @@ export interface BookingUpdate {
   setupConfig?: string;
   /** @nullable */
   notes?: string | null;
+  /**
+     * Series-only. Add this many additional occurrences to the end of the recurring series,
+  continuing the existing cadence (weekday(s) and time-of-day). Only valid on
+  PATCH /bookings/{id}/series. Cannot be combined with newEndDate.
+
+     * @minimum 1
+     */
+  extendOccurrences?: number;
+  /** Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future
+  occurrences after this date are cancelled. If this date is later than the current last
+  occurrence, additional occurrences are added up to this date, continuing the existing
+  cadence. Only valid on PATCH /bookings/{id}/series. Cannot be combined with extendOccurrences.
+   */
+  newEndDate?: string;
 }
 
 export interface Branding {
