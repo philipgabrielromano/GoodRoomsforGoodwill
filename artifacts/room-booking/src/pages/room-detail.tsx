@@ -27,6 +27,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { format, parseISO, addDays, getDay } from "date-fns";
 import { formatET } from "@/lib/datetime";
+import { WeekAvailability } from "@/components/WeekAvailability";
 import { toast } from "sonner";
 import { useQueryClient, useQueries } from "@tanstack/react-query";
 
@@ -430,6 +431,30 @@ export default function RoomDetail() {
             </div>
           )}
           
+          <Card className="border-border/50">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <CalendarIcon className="h-5 w-5 text-primary" /> Week at a Glance
+              </CardTitle>
+              <CardDescription>See where this room is free across the week — click any open slot to start a booking.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <WeekAvailability
+                roomId={roomId}
+                enabled={!!user && !!roomId}
+                selectedDate={selectedDate}
+                startTime={startTime}
+                endTime={endTime}
+                onPickSlot={(date, slot) => {
+                  setSelectedDate(date);
+                  setStartTime(slot.start);
+                  setEndTime(slot.end);
+                }}
+                onChangeAnchor={(d) => setSelectedDate(d)}
+              />
+            </CardContent>
+          </Card>
+
           <Card className="border-border/50">
             <CardHeader className="pb-3">
               <CardTitle className="text-lg flex items-center gap-2">
