@@ -297,6 +297,9 @@ export const UpdateBookingBody = zod.object({
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
   "notes": zod.string().nullish(),
+  "roomId": zod.number().optional().describe('Reassign the booking to a different room. Only valid on PATCH \/bookings\/{id} (not series).\nConflicts against the target room are checked before saving.\n'),
+  "startAt": zod.coerce.date().optional().describe('New start time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nendAt must also be provided.\n'),
+  "endAt": zod.coerce.date().optional().describe('New end time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nstartAt must also be provided.\n'),
   "extendOccurrences": zod.number().min(1).optional().describe('Series-only. Add this many additional occurrences to the end of the recurring series,\ncontinuing the existing cadence (weekday(s) and time-of-day). Only valid on\nPATCH \/bookings\/{id}\/series. Cannot be combined with newEndDate.\n'),
   "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n')
 }).describe('Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.')
@@ -345,6 +348,9 @@ export const UpdateBookingSeriesBody = zod.object({
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
   "notes": zod.string().nullish(),
+  "roomId": zod.number().optional().describe('Reassign the booking to a different room. Only valid on PATCH \/bookings\/{id} (not series).\nConflicts against the target room are checked before saving.\n'),
+  "startAt": zod.coerce.date().optional().describe('New start time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nendAt must also be provided.\n'),
+  "endAt": zod.coerce.date().optional().describe('New end time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nstartAt must also be provided.\n'),
   "extendOccurrences": zod.number().min(1).optional().describe('Series-only. Add this many additional occurrences to the end of the recurring series,\ncontinuing the existing cadence (weekday(s) and time-of-day). Only valid on\nPATCH \/bookings\/{id}\/series. Cannot be combined with newEndDate.\n'),
   "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n')
 }).describe('Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.')

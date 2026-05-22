@@ -526,15 +526,135 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  const { startAt: newStartAtRaw, endAt: newEndAtRaw, roomId: newRoomIdRaw } = body.data;
+  if ((newStartAtRaw === undefined) !== (newEndAtRaw === undefined)) {
+    res.status(400).json({ error: "startAt and endAt must be provided together." });
+    return;
+  }
+
+  const newStartAt = newStartAtRaw ? new Date(newStartAtRaw) : null;
+  const newEndAt = newEndAtRaw ? new Date(newEndAtRaw) : null;
+  const effectiveStart = newStartAt ?? booking.startAt;
+  const effectiveEnd = newEndAt ?? booking.endAt;
+  const effectiveRoomId = newRoomIdRaw ?? booking.roomId;
+  const effectiveSeats = body.data.seatsNeeded ?? booking.seatsNeeded;
+
+  const timeChanged = newStartAt !== null || newEndAt !== null;
+  const roomChanged = newRoomIdRaw !== undefined && newRoomIdRaw !== booking.roomId;
+
+  if (timeChanged && effectiveStart >= effectiveEnd) {
+    res.status(400).json({ error: "Start time must be before end time." });
+    return;
+  }
+
+  // Validate target room exists and is active (when room changed) and capacity fits
+  let targetRoom: typeof roomsTable.$inferSelect | undefined;
+  if (roomChanged) {
+    const [r] = await db.select().from(roomsTable).where(
+      and(eq(roomsTable.id, effectiveRoomId), eq(roomsTable.active, true)),
+    ).limit(1);
+    if (!r) {
+      res.status(404).json({ error: "Target room not found or inactive." });
+      return;
+    }
+    targetRoom = r;
+  } else {
+    const [r] = await db.select().from(roomsTable).where(eq(roomsTable.id, effectiveRoomId)).limit(1);
+    targetRoom = r;
+  }
+
+  if (targetRoom && effectiveSeats > targetRoom.capacity) {
+    res.status(400).json({ error: `Room "${targetRoom.displayName}" capacity is ${targetRoom.capacity} seats.` });
+    return;
+  }
+
+  // Validate against global settings when time changed
+  if (timeChanged) {
+    const [settings] = await db.select().from(settingsTable).limit(1);
+    const durationMinutes = (effectiveEnd.getTime() - effectiveStart.getTime()) / 60000;
+    if (settings?.minBookingMinutes && durationMinutes < settings.minBookingMinutes) {
+      res.status(400).json({ error: `Minimum booking duration is ${settings.minBookingMinutes} minutes.` });
+      return;
+    }
+    if (settings?.maxBookingMinutes && durationMinutes > settings.maxBookingMinutes) {
+      res.status(400).json({ error: `Maximum booking duration is ${settings.maxBookingMinutes} minutes.` });
+      return;
+    }
+    if (settings?.bookingWindowDays) {
+      const maxStart = new Date(Date.now() + settings.bookingWindowDays * 24 * 60 * 60 * 1000);
+      if (effectiveStart > maxStart) {
+        res.status(400).json({
+          error: `Bookings can only be made up to ${settings.bookingWindowDays} days in advance.`,
+        });
+        return;
+      }
+    }
+
+    // Conflict check against target room (exclude this booking)
+    const effectiveBufferMinutes =
+      (targetRoom && targetRoom.bufferMinutes > 0)
+        ? targetRoom.bufferMinutes
+        : (settings?.defaultBufferMinutes ?? 0);
+    const bufferMs = effectiveBufferMinutes * 60 * 1000;
+
+    const existing = await db.select().from(bookingsTable).where(
+      and(
+        eq(bookingsTable.roomId, effectiveRoomId),
+        eq(bookingsTable.status, "confirmed"),
+      ),
+    );
+
+    for (const ex of existing) {
+      if (ex.id === booking.id) continue;
+      const exEnd = new Date(ex.endAt.getTime() + bufferMs);
+      const newEndWithBuffer = new Date(effectiveEnd.getTime() + bufferMs);
+      if (effectiveStart < exEnd && newEndWithBuffer > ex.startAt) {
+        res.status(409).json({
+          error: `Time slot conflicts with an existing booking for "${targetRoom?.displayName ?? "the selected room"}".`,
+        });
+        return;
+      }
+    }
+  } else if (roomChanged) {
+    // Room changed but time did not — still check conflicts against target room
+    const [settings] = await db.select().from(settingsTable).limit(1);
+    const effectiveBufferMinutes =
+      (targetRoom && targetRoom.bufferMinutes > 0)
+        ? targetRoom.bufferMinutes
+        : (settings?.defaultBufferMinutes ?? 0);
+    const bufferMs = effectiveBufferMinutes * 60 * 1000;
+
+    const existing = await db.select().from(bookingsTable).where(
+      and(
+        eq(bookingsTable.roomId, effectiveRoomId),
+        eq(bookingsTable.status, "confirmed"),
+      ),
+    );
+    for (const ex of existing) {
+      if (ex.id === booking.id) continue;
+      const exEnd = new Date(ex.endAt.getTime() + bufferMs);
+      const newEndWithBuffer = new Date(effectiveEnd.getTime() + bufferMs);
+      if (effectiveStart < exEnd && newEndWithBuffer > ex.startAt) {
+        res.status(409).json({
+          error: `Time slot conflicts with an existing booking for "${targetRoom?.displayName ?? "the selected room"}".`,
+        });
+        return;
+      }
+    }
+  }
+
   const updates: Partial<typeof bookingsTable.$inferInsert> = {};
   if (body.data.title !== undefined) updates.title = body.data.title;
   if (body.data.seatsNeeded !== undefined) updates.seatsNeeded = body.data.seatsNeeded;
   if (body.data.setupConfig !== undefined) updates.setupConfig = body.data.setupConfig;
   if ("notes" in body.data) updates.notes = body.data.notes ?? null;
+  if (newStartAt) updates.startAt = newStartAt;
+  if (newEndAt) updates.endAt = newEndAt;
+  if (roomChanged) updates.roomId = effectiveRoomId;
 
   const [updated] = await db.update(bookingsTable).set(updates).where(eq(bookingsTable.id, booking.id)).returning();
 
-  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, updated.roomId)).limit(1);
   const roomName = room?.displayName ?? "Unknown Room";
 
   // Sync Microsoft 365 calendar event when title or notes changed
@@ -596,6 +716,13 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
 
   if (!booking.recurringGroupId) {
     res.status(404).json({ error: "This booking is not part of a recurring series." });
+    return;
+  }
+
+  if (body.data.roomId !== undefined || body.data.startAt !== undefined || body.data.endAt !== undefined) {
+    res.status(400).json({
+      error: "roomId, startAt, and endAt can only be changed on a single occurrence via PATCH /bookings/:id.",
+    });
     return;
   }
 

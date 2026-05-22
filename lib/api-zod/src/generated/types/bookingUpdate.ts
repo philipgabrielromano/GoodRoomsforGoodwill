@@ -17,6 +17,18 @@ export interface BookingUpdate {
   setupConfig?: string;
   /** @nullable */
   notes?: string | null;
+  /** Reassign the booking to a different room. Only valid on PATCH /bookings/{id} (not series).
+  Conflicts against the target room are checked before saving.
+   */
+  roomId?: number;
+  /** New start time (ISO 8601). Only valid on PATCH /bookings/{id} (not series). If provided,
+  endAt must also be provided.
+   */
+  startAt?: Date;
+  /** New end time (ISO 8601). Only valid on PATCH /bookings/{id} (not series). If provided,
+  startAt must also be provided.
+   */
+  endAt?: Date;
   /**
      * Series-only. Add this many additional occurrences to the end of the recurring series,
   continuing the existing cadence (weekday(s) and time-of-day). Only valid on

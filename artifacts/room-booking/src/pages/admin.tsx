@@ -193,11 +193,21 @@ type BookingEditForm = {
   seatsNeeded: number;
   setupConfig: string;
   notes: string;
+  roomId: number;
+  startAt: string;
+  endAt: string;
 };
+
+function toLocalInputValue(iso: string): string {
+  const d = new Date(iso);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
 
 function BookingsManager() {
   const qc = useQueryClient();
   const { data: bookings, isLoading } = useListAdminBookings();
+  const { data: rooms } = useListAdminRooms();
   const cancelSeries = useCancelAdminSeries();
   const updateBooking = useUpdateBooking();
   const updateSeries = useUpdateBookingSeries();
@@ -206,7 +216,15 @@ function BookingsManager() {
   const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "cancelled">("confirmed");
   const [editingBooking, setEditingBooking] = useState<AdminBooking | null>(null);
   const [editScope, setEditScope] = useState<"single" | "series">("single");
-  const [editForm, setEditForm] = useState<BookingEditForm>({ title: "", seatsNeeded: 1, setupConfig: "boardroom", notes: "" });
+  const [editForm, setEditForm] = useState<BookingEditForm>({
+    title: "",
+    seatsNeeded: 1,
+    setupConfig: "boardroom",
+    notes: "",
+    roomId: 0,
+    startAt: "",
+    endAt: "",
+  });
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: getListAdminBookingsQueryKey() });
@@ -234,12 +252,15 @@ function BookingsManager() {
       seatsNeeded: booking.seatsNeeded ?? 1,
       setupConfig: booking.setupConfig ?? "boardroom",
       notes: booking.notes ?? "",
+      roomId: booking.roomId,
+      startAt: toLocalInputValue(booking.startAt),
+      endAt: toLocalInputValue(booking.endAt),
     });
   };
 
   const handleSaveEdit = async () => {
     if (!editingBooking) return;
-    const data = {
+    const baseData: Record<string, unknown> = {
       title: editForm.title,
       seatsNeeded: editForm.seatsNeeded,
       setupConfig: editForm.setupConfig,
@@ -247,16 +268,35 @@ function BookingsManager() {
     };
     try {
       if (editScope === "series") {
-        await updateSeries.mutateAsync({ id: editingBooking.id, data });
+        await updateSeries.mutateAsync({ id: editingBooking.id, data: baseData });
         toast.success("Series updated", { description: "All future occurrences have been updated." });
       } else {
+        const data: Record<string, unknown> = { ...baseData };
+        if (editForm.roomId !== editingBooking.roomId) data.roomId = editForm.roomId;
+        const newStart = new Date(editForm.startAt);
+        const newEnd = new Date(editForm.endAt);
+        if (Number.isNaN(newStart.getTime()) || Number.isNaN(newEnd.getTime())) {
+          toast.error("Please enter valid start and end times.");
+          return;
+        }
+        if (newStart >= newEnd) {
+          toast.error("Start time must be before end time.");
+          return;
+        }
+        const startChanged = newStart.toISOString() !== new Date(editingBooking.startAt).toISOString();
+        const endChanged = newEnd.toISOString() !== new Date(editingBooking.endAt).toISOString();
+        if (startChanged || endChanged) {
+          data.startAt = newStart.toISOString();
+          data.endAt = newEnd.toISOString();
+        }
         await updateBooking.mutateAsync({ id: editingBooking.id, data });
         toast.success("Booking updated");
       }
       invalidate();
       setEditingBooking(null);
-    } catch {
-      toast.error("Failed to update booking");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to update booking";
+      toast.error(message);
     }
   };
 
@@ -426,6 +466,54 @@ function BookingsManager() {
                 placeholder="Meeting title"
               />
             </div>
+
+            {editScope === "single" && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-edit-room">Room</Label>
+                  <Select
+                    value={String(editForm.roomId)}
+                    onValueChange={v => setEditForm(f => ({ ...f, roomId: parseInt(v, 10) }))}
+                  >
+                    <SelectTrigger id="admin-edit-room">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(rooms ?? []).map(r => (
+                        <SelectItem
+                          key={r.id}
+                          value={String(r.id)}
+                          disabled={!r.active && r.id !== editingBooking?.roomId}
+                        >
+                          {r.displayName}{!r.active ? " (inactive)" : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-edit-start">Start</Label>
+                    <Input
+                      id="admin-edit-start"
+                      type="datetime-local"
+                      value={editForm.startAt}
+                      onChange={e => setEditForm(f => ({ ...f, startAt: e.target.value }))}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="admin-edit-end">End</Label>
+                    <Input
+                      id="admin-edit-end"
+                      type="datetime-local"
+                      value={editForm.endAt}
+                      onChange={e => setEditForm(f => ({ ...f, endAt: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="space-y-1.5">
               <Label htmlFor="admin-edit-seats">Seats needed</Label>

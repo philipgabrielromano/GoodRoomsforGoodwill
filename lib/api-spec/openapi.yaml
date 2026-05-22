@@ -1122,6 +1122,23 @@ components:
           type: string
         notes:
           type: ["string", "null"]
+        roomId:
+          type: integer
+          description: |
+            Reassign the booking to a different room. Only valid on PATCH /bookings/{id} (not series).
+            Conflicts against the target room are checked before saving.
+        startAt:
+          type: string
+          format: date-time
+          description: |
+            New start time (ISO 8601). Only valid on PATCH /bookings/{id} (not series). If provided,
+            endAt must also be provided.
+        endAt:
+          type: string
+          format: date-time
+          description: |
+            New end time (ISO 8601). Only valid on PATCH /bookings/{id} (not series). If provided,
+            startAt must also be provided.
         extendOccurrences:
           type: integer
           minimum: 1
