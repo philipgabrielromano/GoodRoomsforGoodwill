@@ -39,6 +39,33 @@ function formatBooking(
   };
 }
 
+async function sendGraphFailureNotification(
+  operation: "create" | "delete",
+  roomId: number,
+  roomName: string,
+  mailboxAddress: string,
+  details: string,
+): Promise<void> {
+  const globalContacts = await db.select().from(adminContactsTable).where(
+    isNull(adminContactsTable.roomId),
+  );
+  const roomContacts = await db.select().from(adminContactsTable).where(
+    eq(adminContactsTable.roomId, roomId),
+  );
+  const allContacts = [...globalContacts, ...roomContacts];
+
+  const opLabel = operation === "create" ? "created" : "deleted";
+  const subject = `[Room Booking] Microsoft 365 Calendar Error — ${roomName}`;
+  const content =
+    `A Microsoft 365 calendar event could not be ${opLabel} for room "${roomName}" (${mailboxAddress}).\n\n` +
+    `${details}\n\n` +
+    `Please verify the room mailbox has Calendars.ReadWrite permission and that the Graph token is valid.`;
+
+  for (const contact of allContacts) {
+    await sendNotificationEmail(contact.name, contact.email, subject, content);
+  }
+}
+
 async function sendBookingNotifications(
   booking: typeof bookingsTable.$inferSelect,
   roomName: string,
@@ -338,6 +365,13 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
         );
 
         if (!eventId) {
+          sendGraphFailureNotification(
+            "create",
+            room.id,
+            room.displayName,
+            room.mailboxAddress,
+            `Booking title: "${title}"\nBooked by: ${user.name} (${user.email})\nStart: ${occ.start.toISOString()}\nEnd: ${occ.end.toISOString()}`,
+          ).catch(() => {});
           await cleanupGraphEvents(rooms, createdEventIds);
           res.status(502).json({
             error: "Failed to create a calendar event on a room's Microsoft 365 mailbox. Please try again or contact support.",
@@ -577,6 +611,13 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     try {
       await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
     } catch {
+      sendGraphFailureNotification(
+        "delete",
+        room.id,
+        room.displayName,
+        room.mailboxAddress,
+        `Booking title: "${booking.title}"\nBooked by: ${booking.bookedByName} (${booking.bookedByEmail})\nStart: ${booking.startAt.toISOString()}\nEnd: ${booking.endAt.toISOString()}\nM365 Event ID: ${booking.m365EventId}`,
+      ).catch(() => {});
       res.status(502).json({
         error: "Could not remove the Microsoft 365 calendar event. The booking has not been cancelled. Please try again or contact an administrator.",
       });
@@ -649,6 +690,13 @@ router.delete("/bookings/:id/series", requireAuth, async (req, res): Promise<voi
         try {
           await deleteRoomEvent(room.mailboxAddress, b.m365EventId);
         } catch {
+          sendGraphFailureNotification(
+            "delete",
+            room.id,
+            room.displayName,
+            room.mailboxAddress,
+            `Recurring series cancellation failed.\nBooking title: "${b.title}"\nBooked by: ${b.bookedByName} (${b.bookedByEmail})\nStart: ${b.startAt.toISOString()}\nEnd: ${b.endAt.toISOString()}\nM365 Event ID: ${b.m365EventId}`,
+          ).catch(() => {});
           res.status(502).json({
             error: "Could not remove one or more Microsoft 365 calendar events. The series has not been fully cancelled. Please try again or contact an administrator.",
           });
