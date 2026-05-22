@@ -996,7 +996,12 @@ router.get("/admin/graph-failures", requireAuth, requireAdmin, async (req, res):
   const conditions = [];
   if (roomId != null) conditions.push(eq(graphFailureLogsTable.roomId, roomId));
   if (operation) conditions.push(eq(graphFailureLogsTable.operation, operation));
-  if (!includeAcknowledged) conditions.push(isNull(graphFailureLogsTable.acknowledgedAt));
+  if (!includeAcknowledged) {
+    // "Unresolved" means neither admin-acknowledged nor auto-resolved by the
+    // background retry worker.
+    conditions.push(isNull(graphFailureLogsTable.acknowledgedAt));
+    conditions.push(isNull(graphFailureLogsTable.resolvedAt));
+  }
 
   const rows = await db
     .select({

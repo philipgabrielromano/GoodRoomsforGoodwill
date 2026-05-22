@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, type BookingAuditChange, type StoredRecurrenceRule } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, type BookingAuditChange, type StoredRecurrenceRule, type GraphRetryPayload } from "@workspace/db";
+import { scheduleInitialRetry } from "../lib/graphRetryWorker";
 import {
   CreateBookingBody,
   GetBookingParams,
@@ -107,6 +108,38 @@ async function logGraphFailure(
       bookingId,
       errorMessage: errorMessage.slice(0, 2000),
     });
+  } catch {
+    // Best-effort logging; never let it break the request path.
+  }
+}
+
+/**
+ * Log a graph failure AND queue it for automatic background retry. Used at
+ * call sites where the booking has already been written to the DB but the
+ * Microsoft 365 sync failed — the retry worker will re-run the operation
+ * using `payload` and only escalate to admins if retries are exhausted.
+ */
+async function logGraphFailureWithRetry(
+  operation: string,
+  roomId: number | null,
+  bookingId: number | null,
+  errorMessage: string,
+  payload: GraphRetryPayload,
+): Promise<void> {
+  try {
+    const [inserted] = await db
+      .insert(graphFailureLogsTable)
+      .values({
+        operation,
+        roomId,
+        bookingId,
+        errorMessage: errorMessage.slice(0, 2000),
+        payload,
+      })
+      .returning({ id: graphFailureLogsTable.id });
+    if (inserted) {
+      await scheduleInitialRetry(inserted.id);
+    }
   } catch {
     // Best-effort logging; never let it break the request path.
   }
@@ -456,17 +489,12 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
       : null;
 
   const graphEnabled = isGraphConfigured();
+  const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
 
-  // Graph integration: create calendar events for each occurrence × room
-  // We collect eventIds keyed by [roomIndex][occurrenceIndex] to persist later.
-  // On any failure we clean up already-created events and abort.
-  const createdEventIds: Array<Array<string | null>> = rooms.map(() =>
-    occurrences.map(() => null),
-  );
-
+  // Phase 1: verify availability against the room calendars before persisting
+  // anything. We abort cleanly on conflicts or fetch failures without having
+  // created any Microsoft 365 events.
   if (graphEnabled) {
-    const eventBody = `Booked via Room Booking system.\nSetup: ${setupConfig}\nSeats needed: ${seatsNeeded}${notes ? `\nNotes: ${notes}` : ""}`;
-
     for (let ri = 0; ri < rooms.length; ri++) {
       const room = rooms[ri];
       const effectiveBufferMinutes =
@@ -475,8 +503,6 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
 
       for (let oi = 0; oi < occurrences.length; oi++) {
         const occ = occurrences[oi];
-
-        // Check Graph calendar for conflicts on this room × occurrence
         const bufferQueryStart = new Date(occ.start.getTime() - bufferMs);
         const bufferQueryEnd = new Date(occ.end.getTime() + bufferMs);
 
@@ -488,8 +514,6 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
             bufferQueryEnd.toISOString(),
           );
         } catch {
-          // Clean up any events already created
-          await cleanupGraphEvents(rooms, createdEventIds);
           res.status(503).json({
             error: "Unable to verify room calendar availability with Microsoft 365. Please try again shortly.",
           });
@@ -505,56 +529,20 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
         });
 
         if (graphConflict) {
-          await cleanupGraphEvents(rooms, createdEventIds);
           res.status(409).json({
             error: `Time slot on ${occ.start.toISOString().slice(0, 10)} conflicts with an existing event in "${room.displayName}"'s Microsoft 365 calendar.`,
           });
           return;
         }
-
-        const eventId = await createRoomEvent(
-          room.mailboxAddress,
-          title,
-          occ.start.toISOString(),
-          occ.end.toISOString(),
-          user.name,
-          user.email,
-          eventBody,
-        );
-
-        if (!eventId) {
-          await logGraphFailure(
-            "create",
-            room.id,
-            null,
-            `Failed to create Microsoft 365 calendar event for room "${room.displayName}" (${room.mailboxAddress}). Booking "${title}" by ${user.email} on ${occ.start.toISOString()}.`,
-          );
-          sendGraphFailureNotification(
-            "create",
-            room.id,
-            room.displayName,
-            room.mailboxAddress,
-            `Booking title: "${title}"\nBooked by: ${user.name} (${user.email})\nStart: ${occ.start.toISOString()}\nEnd: ${occ.end.toISOString()}`,
-          ).catch(() => {});
-          await cleanupGraphEvents(rooms, createdEventIds);
-          res.status(502).json({
-            error: "Failed to create a calendar event on a room's Microsoft 365 mailbox. Please try again or contact support.",
-          });
-          return;
-        }
-
-        createdEventIds[ri][oi] = eventId;
       }
     }
   }
 
-  // Build and insert all booking rows
-  type BookingInsertValue = Parameters<typeof db.insert>[0] extends infer T
-    ? T extends { values: (v: infer V) => unknown } ? V : never
-    : never;
-
-  const insertValues = rooms.flatMap((room, ri) =>
-    occurrences.map((occ, oi) => ({
+  // Phase 2: persist all bookings with m365EventId=null. We attempt the
+  // Microsoft 365 creates next; any transient failures are queued for the
+  // retry worker, which will populate m365EventId when it succeeds.
+  const insertValues = rooms.flatMap((room, _ri) =>
+    occurrences.map((occ, _oi) => ({
       roomId: room.id,
       bookedByName: user.name,
       bookedByEmail: user.email,
@@ -567,13 +555,80 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
       setupConfig,
       notes: notes ?? null,
       status: "confirmed" as const,
-      m365EventId: createdEventIds[ri][oi],
+      m365EventId: null as string | null,
       recurringGroupId,
       recurrenceRule: storedRecurrenceRule,
     })),
   );
 
   const createdBookings = await db.insert(bookingsTable).values(insertValues).returning();
+
+  // Phase 3: attempt Microsoft 365 event creation for each new booking. On
+  // success, persist the event ID. On failure, queue a create retry with the
+  // bookingId so the worker can write back m365EventId when it eventually
+  // succeeds — without 502-ing the user.
+  if (graphEnabled) {
+    for (let ri = 0; ri < rooms.length; ri++) {
+      const room = rooms[ri];
+      for (let oi = 0; oi < occurrences.length; oi++) {
+        const occ = occurrences[oi];
+        const booking = createdBookings[ri * occurrences.length + oi];
+        try {
+          const eventId = await createRoomEvent(
+            room.mailboxAddress,
+            title,
+            occ.start.toISOString(),
+            occ.end.toISOString(),
+            user.name,
+            user.email,
+            eventBody,
+          );
+          if (eventId) {
+            await db
+              .update(bookingsTable)
+              .set({ m365EventId: eventId })
+              .where(eq(bookingsTable.id, booking.id));
+            booking.m365EventId = eventId;
+          } else {
+            await logGraphFailureWithRetry(
+              "create",
+              room.id,
+              booking.id,
+              `Failed to create Microsoft 365 calendar event for room "${room.displayName}" (${room.mailboxAddress}). Booking "${title}" by ${user.email} on ${occ.start.toISOString()}. Queued for automatic retry.`,
+              {
+                type: "create",
+                mailboxAddress: room.mailboxAddress,
+                subject: title,
+                startDateTime: occ.start.toISOString(),
+                endDateTime: occ.end.toISOString(),
+                organizerName: user.name,
+                organizerEmail: user.email,
+                body: eventBody,
+              },
+            );
+          }
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          await logGraphFailureWithRetry(
+            "create",
+            room.id,
+            booking.id,
+            `Failed to create Microsoft 365 calendar event for room "${room.displayName}" (${room.mailboxAddress}). Booking "${title}" by ${user.email} on ${occ.start.toISOString()}. Error: ${errMsg}. Queued for automatic retry.`,
+            {
+              type: "create",
+              mailboxAddress: room.mailboxAddress,
+              subject: title,
+              startDateTime: occ.start.toISOString(),
+              endDateTime: occ.end.toISOString(),
+              organizerName: user.name,
+              organizerEmail: user.email,
+              body: eventBody,
+            },
+          );
+        }
+      }
+    }
+  }
 
   // Send admin notifications for the first booking (fire-and-forget)
   if (createdBookings[0]) {
@@ -593,40 +648,6 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   );
   res.status(201).json(GetBookingResponse.parse(result));
 });
-
-// Helper: clean up Graph calendar events that were pre-created before a failure
-async function cleanupGraphEvents(
-  rooms: Array<typeof roomsTable.$inferSelect>,
-  createdEventIds: Array<Array<string | null>>,
-): Promise<void> {
-  for (let ri = 0; ri < rooms.length; ri++) {
-    for (let oi = 0; oi < createdEventIds[ri].length; oi++) {
-      const eventId = createdEventIds[ri][oi];
-      if (eventId) {
-        try {
-          await deleteRoomEvent(rooms[ri].mailboxAddress, eventId);
-        } catch (err) {
-          // Best-effort cleanup; notify admins of orphaned event
-          const room = rooms[ri];
-          const errMsg = err instanceof Error ? err.message : String(err);
-          await logGraphFailure(
-            "delete",
-            room.id,
-            null,
-            `Orphaned Microsoft 365 calendar event after rollback cleanup failed. Event ID ${eventId} in "${room.displayName}". Error: ${errMsg}`,
-          );
-          const details =
-            `An orphaned Microsoft 365 calendar event remains in the room's mailbox after booking rollback cleanup failed.\n` +
-            `Orphaned event ID: ${eventId}\n` +
-            `Error: ${errMsg}`;
-          sendGraphFailureNotification("delete", room.id, room.displayName, room.mailboxAddress, details).catch(
-            () => {},
-          );
-        }
-      }
-    }
-  }
-}
 
 // PATCH /bookings/:id — Edit a single booking
 router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
@@ -879,78 +900,64 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
       `Booked via Room Booking system.\nSetup: ${effectiveSetupConfig}\nSeats needed: ${effectiveSeats2}` +
       `${effectiveNotes ? `\nNotes: ${effectiveNotes}` : ""}`;
 
-    const newEventId = await createRoomEvent(
-      targetRoom.mailboxAddress,
-      effectiveTitle,
-      effectiveStart.toISOString(),
-      effectiveEnd.toISOString(),
-      booking.bookedByName,
-      booking.bookedByEmail,
-      eventBody,
-    );
+    // Optimistic room change: attempt the new-event create and old-event
+    // delete, but persist the room change regardless. Transient failures on
+    // either side are queued for the retry worker — the user's room change
+    // always takes effect immediately and only persistent failures escalate
+    // to admins.
+    let newEventId: string | null = null;
+    let createErrorDetail = "";
+    try {
+      newEventId = await createRoomEvent(
+        targetRoom.mailboxAddress,
+        effectiveTitle,
+        effectiveStart.toISOString(),
+        effectiveEnd.toISOString(),
+        booking.bookedByName,
+        booking.bookedByEmail,
+        eventBody,
+      );
+    } catch (err) {
+      newEventId = null;
+      createErrorDetail = err instanceof Error ? err.message : String(err);
+    }
 
     if (!newEventId) {
-      await logGraphFailure(
+      const suffix = createErrorDetail ? ` Error: ${createErrorDetail}.` : "";
+      await logGraphFailureWithRetry(
         "create",
         targetRoom.id,
         booking.id,
-        `Failed to create Microsoft 365 event on new room "${targetRoom.displayName}" (${targetRoom.mailboxAddress}) during room change for booking "${booking.title}".`,
+        `Failed to create Microsoft 365 event on new room "${targetRoom.displayName}" (${targetRoom.mailboxAddress}) during room change for booking "${booking.title}".${suffix} Queued for automatic retry.`,
+        {
+          type: "create",
+          mailboxAddress: targetRoom.mailboxAddress,
+          subject: effectiveTitle,
+          startDateTime: effectiveStart.toISOString(),
+          endDateTime: effectiveEnd.toISOString(),
+          organizerName: booking.bookedByName,
+          organizerEmail: booking.bookedByEmail,
+          body: eventBody,
+        },
       );
-      sendGraphFailureNotification(
-        "create",
-        targetRoom.id,
-        targetRoom.displayName,
-        targetRoom.mailboxAddress,
-        `Room change failed.\nBooking ID: ${booking.id}\nBooking title: "${effectiveTitle}"\nBooked by: ${booking.bookedByName} (${booking.bookedByEmail})\nNew start: ${effectiveStart.toISOString()}\nNew end: ${effectiveEnd.toISOString()}\nNo changes were saved.`,
-      ).catch(() => {});
-      res.status(502).json({
-        error: "Failed to create a calendar event on the new room's Microsoft 365 mailbox. The booking was not changed.",
-      });
-      return;
     }
 
     if (booking.m365EventId && oldRoomForMove) {
       try {
         await deleteRoomEvent(oldRoomForMove.mailboxAddress, booking.m365EventId);
       } catch (err) {
-        // Roll back: remove the event we just created on the new room so we
-        // don't leave duplicates on both calendars and don't drift the DB.
         const errMsg = err instanceof Error ? err.message : String(err);
-        try {
-          await deleteRoomEvent(targetRoom.mailboxAddress, newEventId);
-        } catch (cleanupErr) {
-          const cleanupMsg = cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr);
-          await logGraphFailure(
-            "delete",
-            targetRoom.id,
-            booking.id,
-            `Orphaned Microsoft 365 event after room-change rollback. Event ${newEventId} on "${targetRoom.displayName}" could not be removed: ${cleanupMsg}`,
-          );
-          sendGraphFailureNotification(
-            "delete",
-            targetRoom.id,
-            targetRoom.displayName,
-            targetRoom.mailboxAddress,
-            `Room-change rollback could not delete the newly created event.\nOrphaned event ID: ${newEventId}\nBooking ID: ${booking.id}\nError: ${cleanupMsg}`,
-          ).catch(() => {});
-        }
-        await logGraphFailure(
+        await logGraphFailureWithRetry(
           "delete",
           oldRoomForMove.id,
           booking.id,
-          `Failed to delete old Microsoft 365 event ${booking.m365EventId} from "${oldRoomForMove.displayName}" during room change. Error: ${errMsg}`,
+          `Failed to delete old Microsoft 365 event ${booking.m365EventId} from "${oldRoomForMove.displayName}" during room change. Error: ${errMsg}. Queued for automatic retry.`,
+          {
+            type: "delete",
+            mailboxAddress: oldRoomForMove.mailboxAddress,
+            eventId: booking.m365EventId,
+          },
         );
-        sendGraphFailureNotification(
-          "delete",
-          oldRoomForMove.id,
-          oldRoomForMove.displayName,
-          oldRoomForMove.mailboxAddress,
-          `Room change failed while removing the old event.\nBooking ID: ${booking.id}\nBooking title: "${booking.title}"\nOld event ID: ${booking.m365EventId}\nError: ${errMsg}\nNo changes were saved.`,
-        ).catch(() => {});
-        res.status(502).json({
-          error: "Failed to remove the existing calendar event from the previous room's Microsoft 365 mailbox. The booking was not changed.",
-        });
-        return;
       }
     }
 
@@ -1002,36 +1009,22 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     if (!ok) {
       req.log.warn(
         { bookingId: updated.id, eventId: updated.m365EventId },
-        "Booking updated in DB but Microsoft 365 event sync failed",
+        "Booking updated in DB but Microsoft 365 event sync failed — queued for retry",
       );
-      await logGraphFailure(
+      // Queue the failed sync for background retry. Admins are only emailed if
+      // the retry worker exhausts all attempts.
+      await logGraphFailureWithRetry(
         "update",
         room.id,
         updated.id,
-        `Failed to sync Microsoft 365 event after booking edit. Booking "${updated.title}" in "${room.displayName}" (event ${updated.m365EventId}).`,
+        `Failed to sync Microsoft 365 event after booking edit. Booking "${updated.title}" in "${room.displayName}" (event ${updated.m365EventId}). Queued for automatic retry.`,
+        {
+          type: "update",
+          mailboxAddress: room.mailboxAddress,
+          eventId: updated.m365EventId,
+          updates: graphUpdates,
+        },
       );
-      const changedFields: string[] = [];
-      if (body.data.title !== undefined) changedFields.push("title");
-      if ("notes" in body.data) changedFields.push("notes");
-      if (timeChanged) {
-        if (newStartAt) changedFields.push("startAt");
-        if (newEndAt) changedFields.push("endAt");
-      }
-      sendGraphFailureNotification(
-        "update",
-        room.id,
-        room.displayName,
-        room.mailboxAddress,
-        `Booking edit failed to sync to Microsoft 365.\n` +
-          `Booking ID: ${updated.id}\n` +
-          `Booking title: "${updated.title}"\n` +
-          `Room: ${room.displayName}\n` +
-          `Booked by: ${updated.bookedByName} (${updated.bookedByEmail})\n` +
-          `Changed field(s): ${changedFields.join(", ") || "(none)"}\n` +
-          `Start: ${updated.startAt.toISOString()}\n` +
-          `End: ${updated.endAt.toISOString()}\n` +
-          `M365 Event ID: ${updated.m365EventId}`,
-      ).catch(() => {});
     }
   }
 
@@ -1174,36 +1167,6 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         const cancelRoomMap = new Map(cancelRooms.map(r => [r.id, r]));
 
         for (const b of toCancel) {
-          if (b.m365EventId && isGraphConfigured()) {
-            const r = cancelRoomMap.get(b.roomId);
-            if (r) {
-              try {
-                await deleteRoomEvent(r.mailboxAddress, b.m365EventId);
-              } catch (err) {
-                const errMsg = err instanceof Error ? err.message : String(err);
-                await logGraphFailure(
-                  "delete",
-                  r.id,
-                  b.id,
-                  `Failed to delete Microsoft 365 event while shortening series. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}). Error: ${errMsg}`,
-                );
-                sendGraphFailureNotification(
-                  "delete",
-                  r.id,
-                  r.displayName,
-                  r.mailboxAddress,
-                  `Series shortening failed.\nBooking title: "${b.title}"\nBooked by: ${b.bookedByName} (${b.bookedByEmail})\nStart: ${b.startAt.toISOString()}\nEnd: ${b.endAt.toISOString()}\nM365 Event ID: ${b.m365EventId}`,
-                ).catch(() => {});
-                res.status(502).json({
-                  error: "Could not remove one or more Microsoft 365 calendar events while shortening the series. No occurrences were cancelled. Please try again or contact an administrator.",
-                });
-                return;
-              }
-            }
-          }
-        }
-
-        for (const b of toCancel) {
           shortenedOccurrences.push({
             id: b.id,
             startAt: b.startAt.toISOString(),
@@ -1211,7 +1174,30 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
             roomId: b.roomId,
           });
         }
+        // Delete DB rows first so the series is shortened in our system
+        // immediately; queue any Microsoft 365 delete failures for the retry
+        // worker to heal in the background.
         await db.delete(bookingsTable).where(inArray(bookingsTable.id, toCancel.map(b => b.id)));
+
+        for (const b of toCancel) {
+          if (b.m365EventId && isGraphConfigured()) {
+            const r = cancelRoomMap.get(b.roomId);
+            if (r) {
+              try {
+                await deleteRoomEvent(r.mailboxAddress, b.m365EventId);
+              } catch (err) {
+                const errMsg = err instanceof Error ? err.message : String(err);
+                await logGraphFailureWithRetry(
+                  "delete",
+                  r.id,
+                  b.id,
+                  `Failed to delete Microsoft 365 event while shortening series. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}). Error: ${errMsg}. Queued for automatic retry.`,
+                  { type: "delete", mailboxAddress: r.mailboxAddress, eventId: b.m365EventId },
+                );
+              }
+            }
+          }
+        }
       }
     }
 
@@ -1363,60 +1349,16 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         }
       }
 
-      // Graph: create events and capture IDs; rollback on any failure
       const roomList = [...plannedPerRoom.keys()].map(id => extensionRoomMap.get(id)!).filter(Boolean);
       const plannedFlat: NewOcc[] = [...plannedPerRoom.entries()].flatMap(([, occs]) => occs);
-      const createdEventIds: Array<string | null> = plannedFlat.map(() => null);
-
-      const graphEnabled = isGraphConfigured();
-      if (graphEnabled) {
-        for (let i = 0; i < plannedFlat.length; i++) {
-          const occ = plannedFlat[i];
-          const room = extensionRoomMap.get(occ.roomId);
-          if (!room) continue;
-          const eventBody =
-            `Booked via Room Booking system.\nSetup: ${booking.setupConfig}\nSeats needed: ${booking.seatsNeeded}` +
-            `${booking.notes ? `\nNotes: ${booking.notes}` : ""}` +
-            `\n\nBooker: ${booking.bookedByName} <${booking.bookedByEmail}>`;
-
-          const eventId = await createRoomEvent(
-            room.mailboxAddress,
-            updates.title ?? booking.title,
-            occ.start.toISOString(),
-            occ.end.toISOString(),
-            booking.bookedByName,
-            booking.bookedByEmail,
-            eventBody,
-          );
-
-          if (!eventId) {
-            // Rollback any already-created events
-            for (let j = 0; j < i; j++) {
-              const prior = plannedFlat[j];
-              const priorEv = createdEventIds[j];
-              const priorRoom = extensionRoomMap.get(prior.roomId);
-              if (priorEv && priorRoom) {
-                try { await deleteRoomEvent(priorRoom.mailboxAddress, priorEv); } catch { /* best effort */ }
-              }
-            }
-            await logGraphFailure(
-              "create",
-              room.id,
-              null,
-              `Failed to create Microsoft 365 event while extending series "${booking.title}" in "${room.displayName}" on ${occ.start.toISOString()}.`,
-            );
-            res.status(502).json({
-              error: "Failed to create a Microsoft 365 calendar event for the new occurrence. No new occurrences were added. Please try again.",
-            });
-            return;
-          }
-          createdEventIds[i] = eventId;
-        }
-      }
       void roomList;
 
-      // Insert all new bookings
-      const insertValues = plannedFlat.map((occ, i) => ({
+      const graphEnabled = isGraphConfigured();
+
+      // Insert new bookings with m365EventId=null; we attempt Microsoft 365
+      // creates next and queue any transient failures for the retry worker
+      // to heal in the background.
+      const insertValues = plannedFlat.map((occ) => ({
         bookedByName: booking.bookedByName,
         roomId: occ.roomId,
         bookedByEmail: booking.bookedByEmail,
@@ -1429,12 +1371,70 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         setupConfig: updates.setupConfig ?? booking.setupConfig,
         notes: "notes" in updates ? (updates.notes ?? null) : booking.notes,
         status: "confirmed" as const,
-        m365EventId: createdEventIds[i],
+        m365EventId: null as string | null,
         recurringGroupId: booking.recurringGroupId,
         recurrenceRule: booking.recurrenceRule,
       }));
       if (insertValues.length > 0) {
         const inserted = await db.insert(bookingsTable).values(insertValues).returning();
+
+        if (graphEnabled) {
+          for (let i = 0; i < plannedFlat.length; i++) {
+            const occ = plannedFlat[i];
+            const room = extensionRoomMap.get(occ.roomId);
+            const newBooking = inserted[i];
+            if (!room || !newBooking) continue;
+            const eventBody =
+              `Booked via Room Booking system.\nSetup: ${booking.setupConfig}\nSeats needed: ${booking.seatsNeeded}` +
+              `${booking.notes ? `\nNotes: ${booking.notes}` : ""}` +
+              `\n\nBooker: ${booking.bookedByName} <${booking.bookedByEmail}>`;
+            const effectiveTitle = updates.title ?? booking.title;
+
+            let eventId: string | null = null;
+            let createErrorDetail = "";
+            try {
+              eventId = await createRoomEvent(
+                room.mailboxAddress,
+                effectiveTitle,
+                occ.start.toISOString(),
+                occ.end.toISOString(),
+                booking.bookedByName,
+                booking.bookedByEmail,
+                eventBody,
+              );
+            } catch (err) {
+              eventId = null;
+              createErrorDetail = err instanceof Error ? err.message : String(err);
+            }
+
+            if (eventId) {
+              await db
+                .update(bookingsTable)
+                .set({ m365EventId: eventId })
+                .where(eq(bookingsTable.id, newBooking.id));
+              newBooking.m365EventId = eventId;
+            } else {
+              const suffix = createErrorDetail ? ` Error: ${createErrorDetail}.` : "";
+              await logGraphFailureWithRetry(
+                "create",
+                room.id,
+                newBooking.id,
+                `Failed to create Microsoft 365 event while extending series "${booking.title}" in "${room.displayName}" on ${occ.start.toISOString()}.${suffix} Queued for automatic retry.`,
+                {
+                  type: "create",
+                  mailboxAddress: room.mailboxAddress,
+                  subject: effectiveTitle,
+                  startDateTime: occ.start.toISOString(),
+                  endDateTime: occ.end.toISOString(),
+                  organizerName: booking.bookedByName,
+                  organizerEmail: booking.bookedByEmail,
+                  body: eventBody,
+                },
+              );
+            }
+          }
+        }
+
         for (const b of inserted) {
           addedOccurrences.push({
             id: b.id,
@@ -1516,34 +1516,23 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         `${b.notes ? `\nNotes: ${b.notes}` : ""}` +
         `\n\nBooker: ${b.bookedByName} <${b.bookedByEmail}>`;
 
-      const ok = await updateRoomEvent(r.mailboxAddress, b.m365EventId, {
-        subject: b.title,
-        body: eventBody,
-      });
+      const graphUpdates = { subject: b.title, body: eventBody };
+      const ok = await updateRoomEvent(r.mailboxAddress, b.m365EventId, graphUpdates);
       if (!ok) {
         graphFailureCount++;
-        await logGraphFailure(
+        // Queue for background retry; admins are emailed only if retries exhaust.
+        await logGraphFailureWithRetry(
           "update",
           r.id,
           b.id,
-          `Failed to sync Microsoft 365 event during series edit. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}).`,
+          `Failed to sync Microsoft 365 event during series edit. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}). Queued for automatic retry.`,
+          {
+            type: "update",
+            mailboxAddress: r.mailboxAddress,
+            eventId: b.m365EventId,
+            updates: graphUpdates,
+          },
         );
-        sendGraphFailureNotification(
-          "update",
-          r.id,
-          r.displayName,
-          r.mailboxAddress,
-          `Series edit failed to sync to Microsoft 365.\n` +
-            `Booking ID: ${b.id}\n` +
-            `Recurring series ID: ${booking.recurringGroupId}\n` +
-            `Booking title: "${b.title}"\n` +
-            `Room: ${r.displayName}\n` +
-            `Booked by: ${b.bookedByName} (${b.bookedByEmail})\n` +
-            `Changed field(s): ${changedFields.join(", ") || "(none)"}\n` +
-            `Start: ${b.startAt.toISOString()}\n` +
-            `End: ${b.endAt.toISOString()}\n` +
-            `M365 Event ID: ${b.m365EventId}`,
-        ).catch(() => {});
       }
     }
     if (graphFailureCount > 0) {
@@ -1653,32 +1642,26 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
 
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
 
+  // Cancel optimistically: remove the booking from our database first, then
+  // attempt to delete the Microsoft 365 event. If the Graph delete fails
+  // transiently, queue a retry — the worker will heal it in the background
+  // and only escalate to admins if all retries are exhausted.
+  await db.delete(bookingsTable).where(eq(bookingsTable.id, booking.id));
+
   if (booking.m365EventId && room) {
     try {
       await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);
-      await logGraphFailure(
+      await logGraphFailureWithRetry(
         "delete",
         room.id,
         booking.id,
-        `Failed to delete Microsoft 365 event for booking "${booking.title}" in "${room.displayName}" (event ${booking.m365EventId}). Error: ${errMsg}`,
+        `Failed to delete Microsoft 365 event for booking "${booking.title}" in "${room.displayName}" (event ${booking.m365EventId}). Error: ${errMsg}. Queued for automatic retry.`,
+        { type: "delete", mailboxAddress: room.mailboxAddress, eventId: booking.m365EventId },
       );
-      sendGraphFailureNotification(
-        "delete",
-        room.id,
-        room.displayName,
-        room.mailboxAddress,
-        `Booking title: "${booking.title}"\nBooked by: ${booking.bookedByName} (${booking.bookedByEmail})\nStart: ${booking.startAt.toISOString()}\nEnd: ${booking.endAt.toISOString()}\nM365 Event ID: ${booking.m365EventId}`,
-      ).catch(() => {});
-      res.status(502).json({
-        error: "Could not remove the Microsoft 365 calendar event. The booking has not been cancelled. Please try again or contact an administrator.",
-      });
-      return;
     }
   }
-
-  await db.delete(bookingsTable).where(eq(bookingsTable.id, booking.id));
 
   if (room) {
     sendBookingNotifications(booking, room.displayName, "cancelled").catch(() => {});
@@ -1735,7 +1718,12 @@ router.delete("/bookings/:id/series", requireAuth, async (req, res): Promise<voi
   const seriesRooms = await db.select().from(roomsTable).where(inArray(roomsTable.id, seriesRoomIds));
   const seriesRoomMap = new Map(seriesRooms.map(r => [r.id, r]));
 
-  // Delete Graph events (fail-closed: if Graph event deletion fails, abort)
+  // Cancel optimistically: remove the series from our database first, then
+  // attempt the Microsoft 365 deletes. Any transient Graph failures are
+  // queued for retry; admins are only notified after retries are exhausted.
+  const seriesIds = seriesBookings.map(b => b.id);
+  await db.delete(bookingsTable).where(inArray(bookingsTable.id, seriesIds));
+
   for (const b of seriesBookings) {
     if (b.m365EventId) {
       const room = seriesRoomMap.get(b.roomId);
@@ -1744,30 +1732,17 @@ router.delete("/bookings/:id/series", requireAuth, async (req, res): Promise<voi
           await deleteRoomEvent(room.mailboxAddress, b.m365EventId);
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err);
-          await logGraphFailure(
+          await logGraphFailureWithRetry(
             "delete",
             room.id,
             b.id,
-            `Recurring series cancellation: failed to delete Microsoft 365 event for "${b.title}" in "${room.displayName}" (event ${b.m365EventId}). Error: ${errMsg}`,
+            `Recurring series cancellation: failed to delete Microsoft 365 event for "${b.title}" in "${room.displayName}" (event ${b.m365EventId}). Error: ${errMsg}. Queued for automatic retry.`,
+            { type: "delete", mailboxAddress: room.mailboxAddress, eventId: b.m365EventId },
           );
-          sendGraphFailureNotification(
-            "delete",
-            room.id,
-            room.displayName,
-            room.mailboxAddress,
-            `Recurring series cancellation failed.\nBooking title: "${b.title}"\nBooked by: ${b.bookedByName} (${b.bookedByEmail})\nStart: ${b.startAt.toISOString()}\nEnd: ${b.endAt.toISOString()}\nM365 Event ID: ${b.m365EventId}`,
-          ).catch(() => {});
-          res.status(502).json({
-            error: "Could not remove one or more Microsoft 365 calendar events. The series has not been fully cancelled. Please try again or contact an administrator.",
-          });
-          return;
         }
       }
     }
   }
-
-  const seriesIds = seriesBookings.map(b => b.id);
-  await db.delete(bookingsTable).where(inArray(bookingsTable.id, seriesIds));
 
   req.log.info(
     { recurringGroupId: booking.recurringGroupId, cancelledCount: seriesIds.length, userId: user.id },

@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { seedAdminContactsFromEnv } from "./lib/seedAdminContacts";
+import { startGraphRetryWorker, stopGraphRetryWorker } from "./lib/graphRetryWorker";
 
 const rawPort = process.env["PORT"];
 
@@ -27,4 +28,12 @@ app.listen(port, (err) => {
   seedAdminContactsFromEnv().catch((err) => {
     logger.error({ err }, "Failed to seed admin contacts from ADMIN_EMAILS");
   });
+
+  startGraphRetryWorker();
 });
+
+for (const sig of ["SIGTERM", "SIGINT"] as const) {
+  process.once(sig, () => {
+    stopGraphRetryWorker();
+  });
+}
