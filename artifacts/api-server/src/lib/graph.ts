@@ -178,6 +178,44 @@ export async function createRoomEvent(
 }
 
 /**
+ * Update an existing calendar event on the room's mailbox.
+ * Only provided fields are sent in the PATCH body.
+ * Returns true on success, false on failure.
+ */
+export async function updateRoomEvent(
+  mailboxAddress: string,
+  eventId: string,
+  updates: { subject?: string; body?: string },
+): Promise<boolean> {
+  if (!isConfigured()) {
+    logger.warn("M365 not configured — skipping event update");
+    return false;
+  }
+
+  const patchBody: Record<string, unknown> = {};
+  if (updates.subject !== undefined) {
+    patchBody.subject = updates.subject;
+  }
+  if (updates.body !== undefined) {
+    patchBody.body = { contentType: "text", content: updates.body };
+  }
+
+  if (Object.keys(patchBody).length === 0) return true;
+
+  try {
+    await graphRequest<GraphEvent>(
+      "PATCH",
+      `/users/${encodeURIComponent(mailboxAddress)}/calendar/events/${eventId}`,
+      patchBody,
+    );
+    return true;
+  } catch (err) {
+    logger.error({ err, mailboxAddress, eventId }, "Failed to update room calendar event");
+    return false;
+  }
+}
+
+/**
  * Delete a calendar event from the room's mailbox.
  */
 export async function deleteRoomEvent(

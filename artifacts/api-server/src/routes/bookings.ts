@@ -12,7 +12,7 @@ import {
   GetBookingResponse,
 } from "@workspace/api-zod";
 import { requireAuth, type AuthRequest } from "../middlewares/auth";
-import { createRoomEvent, deleteRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents } from "../lib/graph";
+import { createRoomEvent, deleteRoomEvent, updateRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents } from "../lib/graph";
 
 const router = Router();
 
@@ -491,6 +491,26 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
   const roomName = room?.displayName ?? "Unknown Room";
 
+  // Sync Microsoft 365 calendar event when title or notes changed
+  const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;
+  if (titleOrNotesChanged && updated.m365EventId && room && isGraphConfigured()) {
+    const eventBody =
+      `Booked via Room Booking system.\nSetup: ${updated.setupConfig}\nSeats needed: ${updated.seatsNeeded}` +
+      `${updated.notes ? `\nNotes: ${updated.notes}` : ""}` +
+      `\n\nBooker: ${updated.bookedByName} <${updated.bookedByEmail}>`;
+
+    const ok = await updateRoomEvent(room.mailboxAddress, updated.m365EventId, {
+      subject: updated.title,
+      body: eventBody,
+    });
+    if (!ok) {
+      req.log.warn(
+        { bookingId: updated.id, eventId: updated.m365EventId },
+        "Booking updated in DB but Microsoft 365 event sync failed",
+      );
+    }
+  }
+
   req.log.info({ bookingId: booking.id, userId: user.id }, "Booking updated");
   res.json(GetBookingResponse.parse(formatBooking(updated, roomName)));
 });
@@ -551,8 +571,43 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   const seriesIds = seriesBookings.map(b => b.id);
   await db.update(bookingsTable).set(updates).where(inArray(bookingsTable.id, seriesIds));
 
+  const updatedSeries = await db.select().from(bookingsTable).where(inArray(bookingsTable.id, seriesIds));
+  const seriesRoomIds = [...new Set(updatedSeries.map(b => b.roomId))];
+  const seriesRooms = seriesRoomIds.length > 0
+    ? await db.select().from(roomsTable).where(inArray(roomsTable.id, seriesRoomIds))
+    : [];
+  const seriesRoomMap = new Map(seriesRooms.map(r => [r.id, r]));
+
+  // Sync Microsoft 365 calendar events for each future occurrence when title or notes changed
+  const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;
+  if (titleOrNotesChanged && isGraphConfigured()) {
+    let graphFailureCount = 0;
+    for (const b of updatedSeries) {
+      if (!b.m365EventId) continue;
+      const r = seriesRoomMap.get(b.roomId);
+      if (!r) continue;
+
+      const eventBody =
+        `Booked via Room Booking system.\nSetup: ${b.setupConfig}\nSeats needed: ${b.seatsNeeded}` +
+        `${b.notes ? `\nNotes: ${b.notes}` : ""}` +
+        `\n\nBooker: ${b.bookedByName} <${b.bookedByEmail}>`;
+
+      const ok = await updateRoomEvent(r.mailboxAddress, b.m365EventId, {
+        subject: b.title,
+        body: eventBody,
+      });
+      if (!ok) graphFailureCount++;
+    }
+    if (graphFailureCount > 0) {
+      req.log.warn(
+        { recurringGroupId: booking.recurringGroupId, graphFailureCount },
+        "Some Microsoft 365 event updates failed during series edit",
+      );
+    }
+  }
+
   const [updatedBooking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, booking.id)).limit(1);
-  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+  const room = seriesRoomMap.get(booking.roomId);
   const roomName = room?.displayName ?? "Unknown Room";
 
   req.log.info(
