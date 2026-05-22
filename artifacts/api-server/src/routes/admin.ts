@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { eq, count, gte, lte, and, inArray, isNotNull, desc } from "drizzle-orm";
+import { eq, count, gte, lte, and, inArray, isNotNull, isNull, desc } from "drizzle-orm";
 import { db, roomsTable, bookingsTable, adminContactsTable, brandingTable, settingsTable, usersTable, graphFailureLogsTable } from "@workspace/db";
 import {
   CreateAdminRoomBody,
@@ -22,9 +22,14 @@ import {
   ListAdminBookingsResponse,
   CancelAdminSeriesParams,
   ListAdminGraphFailuresResponse,
+  ListAdminGraphFailuresQueryParams,
+  AcknowledgeAdminGraphFailureParams,
+  AcknowledgeAdminGraphFailureResponse,
+  UnacknowledgeAdminGraphFailureParams,
+  UnacknowledgeAdminGraphFailureResponse,
   ReconcileBrandingLogosResponse,
 } from "@workspace/api-zod";
-import { requireAuth, requireAdmin } from "../middlewares/auth";
+import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth";
 import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
 import { objectStorageClient } from "../lib/objectStorage";
 import multer from "multer";
@@ -772,10 +777,22 @@ router.get("/admin/m365-status", requireAuth, requireAdmin, async (_req, res): P
 });
 
 // GET /admin/graph-failures — Recent Microsoft 365 calendar sync failures
-router.get("/admin/graph-failures", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
+router.get("/admin/graph-failures", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const parsedQuery = ListAdminGraphFailuresQueryParams.safeParse(req.query);
+  if (!parsedQuery.success) {
+    res.status(400).json({ error: parsedQuery.error.message });
+    return;
+  }
+  const { roomId, operation, includeAcknowledged } = parsedQuery.data;
+
   // Prune entries older than 30 days
   const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   await db.delete(graphFailureLogsTable).where(lte(graphFailureLogsTable.createdAt, cutoff));
+
+  const conditions = [];
+  if (roomId != null) conditions.push(eq(graphFailureLogsTable.roomId, roomId));
+  if (operation) conditions.push(eq(graphFailureLogsTable.operation, operation));
+  if (!includeAcknowledged) conditions.push(isNull(graphFailureLogsTable.acknowledgedAt));
 
   const rows = await db
     .select({
@@ -786,9 +803,12 @@ router.get("/admin/graph-failures", requireAuth, requireAdmin, async (_req, res)
       bookingId: graphFailureLogsTable.bookingId,
       errorMessage: graphFailureLogsTable.errorMessage,
       createdAt: graphFailureLogsTable.createdAt,
+      acknowledgedAt: graphFailureLogsTable.acknowledgedAt,
+      acknowledgedByEmail: graphFailureLogsTable.acknowledgedByEmail,
     })
     .from(graphFailureLogsTable)
     .leftJoin(roomsTable, eq(graphFailureLogsTable.roomId, roomsTable.id))
+    .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(desc(graphFailureLogsTable.createdAt))
     .limit(200);
 
@@ -800,9 +820,114 @@ router.get("/admin/graph-failures", requireAuth, requireAdmin, async (_req, res)
     bookingId: r.bookingId ?? null,
     errorMessage: r.errorMessage,
     createdAt: r.createdAt.toISOString(),
+    acknowledgedAt: r.acknowledgedAt ? r.acknowledgedAt.toISOString() : null,
+    acknowledgedByEmail: r.acknowledgedByEmail ?? null,
   }));
 
   res.json(ListAdminGraphFailuresResponse.parse(formatted));
+});
+
+function formatGraphFailureRow(r: {
+  id: number;
+  operation: string;
+  roomId: number | null;
+  roomName: string | null;
+  bookingId: number | null;
+  errorMessage: string;
+  createdAt: Date;
+  acknowledgedAt: Date | null;
+  acknowledgedByEmail: string | null;
+}) {
+  return {
+    id: r.id,
+    operation: r.operation,
+    roomId: r.roomId ?? null,
+    roomName: r.roomName ?? null,
+    bookingId: r.bookingId ?? null,
+    errorMessage: r.errorMessage,
+    createdAt: r.createdAt.toISOString(),
+    acknowledgedAt: r.acknowledgedAt ? r.acknowledgedAt.toISOString() : null,
+    acknowledgedByEmail: r.acknowledgedByEmail ?? null,
+  };
+}
+
+async function fetchGraphFailureById(id: number) {
+  const [row] = await db
+    .select({
+      id: graphFailureLogsTable.id,
+      operation: graphFailureLogsTable.operation,
+      roomId: graphFailureLogsTable.roomId,
+      roomName: roomsTable.displayName,
+      bookingId: graphFailureLogsTable.bookingId,
+      errorMessage: graphFailureLogsTable.errorMessage,
+      createdAt: graphFailureLogsTable.createdAt,
+      acknowledgedAt: graphFailureLogsTable.acknowledgedAt,
+      acknowledgedByEmail: graphFailureLogsTable.acknowledgedByEmail,
+    })
+    .from(graphFailureLogsTable)
+    .leftJoin(roomsTable, eq(graphFailureLogsTable.roomId, roomsTable.id))
+    .where(eq(graphFailureLogsTable.id, id))
+    .limit(1);
+  return row ?? null;
+}
+
+// POST /admin/graph-failures/:id/acknowledge
+router.post("/admin/graph-failures/:id/acknowledge", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const params = AcknowledgeAdminGraphFailureParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const [updated] = await db
+    .update(graphFailureLogsTable)
+    .set({
+      acknowledgedAt: new Date(),
+      acknowledgedByEmail: (req as AuthRequest).user?.email ?? null,
+    })
+    .where(eq(graphFailureLogsTable.id, params.data.id))
+    .returning({ id: graphFailureLogsTable.id });
+
+  if (!updated) {
+    res.status(404).json({ error: "Failure entry not found" });
+    return;
+  }
+
+  const row = await fetchGraphFailureById(updated.id);
+  if (!row) {
+    res.status(404).json({ error: "Failure entry not found" });
+    return;
+  }
+
+  res.json(AcknowledgeAdminGraphFailureResponse.parse(formatGraphFailureRow(row)));
+});
+
+// POST /admin/graph-failures/:id/unacknowledge
+router.post("/admin/graph-failures/:id/unacknowledge", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const params = UnacknowledgeAdminGraphFailureParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const [updated] = await db
+    .update(graphFailureLogsTable)
+    .set({ acknowledgedAt: null, acknowledgedByEmail: null })
+    .where(eq(graphFailureLogsTable.id, params.data.id))
+    .returning({ id: graphFailureLogsTable.id });
+
+  if (!updated) {
+    res.status(404).json({ error: "Failure entry not found" });
+    return;
+  }
+
+  const row = await fetchGraphFailureById(updated.id);
+  if (!row) {
+    res.status(404).json({ error: "Failure entry not found" });
+    return;
+  }
+
+  res.json(UnacknowledgeAdminGraphFailureResponse.parse(formatGraphFailureRow(row)));
 });
 
 // GET /admin/users

@@ -9,6 +9,9 @@ import {
   useListAdminContacts,
   useListAdminBookings,
   useListAdminGraphFailures,
+  useAcknowledgeAdminGraphFailure,
+  useUnacknowledgeAdminGraphFailure,
+  getListAdminGraphFailuresQueryKey,
   useListBookingAuditLogs,
   useCancelAdminSeries,
   useUpdateBooking,
@@ -120,7 +123,22 @@ export default function Admin() {
 
       <AdminStats />
 
-      <Tabs defaultValue="rooms" className="w-full">
+      <AdminTabs />
+    </div>
+  );
+}
+
+function AdminTabs() {
+  const [tab, setTab] = useState("rooms");
+  const [focusBookingId, setFocusBookingId] = useState<number | null>(null);
+
+  const openBooking = (bookingId: number) => {
+    setFocusBookingId(bookingId);
+    setTab("bookings");
+  };
+
+  return (
+      <Tabs value={tab} onValueChange={setTab} className="w-full">
         <TabsList className="grid w-full grid-cols-6 max-w-4xl mb-8">
           <TabsTrigger value="rooms" className="gap-2"><Building className="h-4 w-4" /> Spaces</TabsTrigger>
           <TabsTrigger value="bookings" className="gap-2"><CalendarDays className="h-4 w-4" /> Bookings</TabsTrigger>
@@ -134,13 +152,13 @@ export default function Admin() {
           <RoomsManager />
         </TabsContent>
         <TabsContent value="bookings" className="animate-in fade-in">
-          <BookingsManager />
+          <BookingsManager focusBookingId={focusBookingId} onFocusHandled={() => setFocusBookingId(null)} />
         </TabsContent>
         <TabsContent value="contacts" className="animate-in fade-in">
           <ContactsManager />
         </TabsContent>
         <TabsContent value="sync-issues" className="animate-in fade-in">
-          <GraphFailuresManager />
+          <GraphFailuresManager onOpenBooking={openBooking} />
         </TabsContent>
         <TabsContent value="branding" className="animate-in fade-in">
           <BrandingManager />
@@ -149,7 +167,6 @@ export default function Admin() {
           <SettingsManager />
         </TabsContent>
       </Tabs>
-    </div>
   );
 }
 
@@ -205,7 +222,7 @@ function toLocalInputValue(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function BookingsManager() {
+function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: number | null; onFocusHandled: () => void }) {
   const qc = useQueryClient();
   const { data: bookings, isLoading } = useListAdminBookings();
   const { data: rooms } = useListAdminRooms();
@@ -259,6 +276,19 @@ function BookingsManager() {
       endAt: toLocalInputValue(booking.endAt),
     });
   };
+
+  useEffect(() => {
+    if (focusBookingId == null || !bookings) return;
+    const target = bookings.find(b => b.id === focusBookingId);
+    if (target) {
+      setStatusFilter("all");
+      openEdit(target, "single");
+    } else {
+      toast.error(`Booking #${focusBookingId} could not be found.`);
+    }
+    onFocusHandled();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusBookingId, bookings]);
 
   const handleSaveEdit = async () => {
     if (!editingBooking) return;
@@ -723,8 +753,48 @@ function operationBadgeClass(op: string): string {
   }
 }
 
-function GraphFailuresManager() {
-  const { data: failures, isLoading, refetch, isRefetching } = useListAdminGraphFailures();
+function GraphFailuresManager({ onOpenBooking }: { onOpenBooking: (bookingId: number) => void }) {
+  const qc = useQueryClient();
+  const { data: rooms } = useListAdminRooms();
+  const [roomFilter, setRoomFilter] = useState<string>("all");
+  const [operationFilter, setOperationFilter] = useState<string>("all");
+  const [includeAcknowledged, setIncludeAcknowledged] = useState(false);
+
+  const queryParams = {
+    ...(roomFilter !== "all" ? { roomId: parseInt(roomFilter, 10) } : {}),
+    ...(operationFilter !== "all" ? { operation: operationFilter as "create" | "update" | "delete" } : {}),
+    includeAcknowledged,
+  };
+
+  const { data: failures, isLoading, refetch, isRefetching } = useListAdminGraphFailures(queryParams);
+  const acknowledge = useAcknowledgeAdminGraphFailure();
+  const unacknowledge = useUnacknowledgeAdminGraphFailure();
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminGraphFailuresQueryKey().slice(0, 1) });
+  };
+
+  const handleAcknowledge = async (id: number) => {
+    try {
+      await acknowledge.mutateAsync({ id });
+      toast.success("Marked as acknowledged");
+      invalidate();
+    } catch {
+      toast.error("Failed to acknowledge entry");
+    }
+  };
+
+  const handleUnacknowledge = async (id: number) => {
+    try {
+      await unacknowledge.mutateAsync({ id });
+      toast.success("Acknowledgement cleared");
+      invalidate();
+    } catch {
+      toast.error("Failed to clear acknowledgement");
+    }
+  };
+
+  const hasFilters = roomFilter !== "all" || operationFilter !== "all" || includeAcknowledged;
 
   return (
     <Card>
@@ -750,15 +820,70 @@ function GraphFailuresManager() {
           Refresh
         </Button>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5 min-w-[200px]">
+            <Label className="text-xs">Room</Label>
+            <Select value={roomFilter} onValueChange={setRoomFilter}>
+              <SelectTrigger className="h-9">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All rooms</SelectItem>
+                {(rooms ?? []).map(r => (
+                  <SelectItem key={r.id} value={String(r.id)}>{r.displayName}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5 min-w-[160px]">
+            <Label className="text-xs">Operation</Label>
+            <Select value={operationFilter} onValueChange={setOperationFilter}>
+              <SelectTrigger className="h-9">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All operations</SelectItem>
+                <SelectItem value="create">Create</SelectItem>
+                <SelectItem value="update">Update</SelectItem>
+                <SelectItem value="delete">Delete</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex items-center gap-2 h-9">
+            <Switch
+              id="include-ack"
+              checked={includeAcknowledged}
+              onCheckedChange={setIncludeAcknowledged}
+            />
+            <Label htmlFor="include-ack" className="text-sm cursor-pointer">
+              Show acknowledged
+            </Label>
+          </div>
+          {hasFilters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => { setRoomFilter("all"); setOperationFilter("all"); setIncludeAcknowledged(false); }}
+              className="h-9"
+            >
+              Clear filters
+            </Button>
+          )}
+        </div>
+
         {isLoading ? (
           <div className="h-32 bg-muted animate-pulse rounded-md" />
         ) : !failures || failures.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <CheckCircle2 className="h-10 w-10 text-green-500 mb-3" />
-            <div className="font-medium">No recent sync failures</div>
+            <div className="font-medium">
+              {hasFilters ? "No failures match these filters" : "No recent sync failures"}
+            </div>
             <p className="text-sm text-muted-foreground mt-1">
-              Microsoft 365 calendar operations have been running cleanly.
+              {hasFilters
+                ? "Try widening the filters above or showing acknowledged entries."
+                : "Microsoft 365 calendar operations have been running cleanly."}
             </p>
           </div>
         ) : (
@@ -771,33 +896,80 @@ function GraphFailuresManager() {
                   <th className="px-4 py-3 font-medium">Room</th>
                   <th className="px-4 py-3 font-medium">Booking</th>
                   <th className="px-4 py-3 font-medium">Error</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {failures.map((f) => (
-                  <tr key={f.id} className="border-b last:border-0 hover:bg-muted/30 align-top">
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-medium">{formatRelativeTime(f.createdAt)}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {new Date(f.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className={`px-2 py-1 rounded-full text-xs font-medium capitalize ${operationBadgeClass(f.operation)}`}>
-                        {f.operation}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {f.roomName ?? (f.roomId != null ? <span className="text-muted-foreground">#{f.roomId}</span> : <span className="text-muted-foreground">—</span>)}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap font-mono text-xs">
-                      {f.bookingId != null ? `#${f.bookingId}` : <span className="text-muted-foreground">—</span>}
-                    </td>
-                    <td className="px-4 py-3 max-w-[480px]">
-                      <div className="text-xs whitespace-pre-wrap break-words">{f.errorMessage}</div>
-                    </td>
-                  </tr>
-                ))}
+                {failures.map((f) => {
+                  const isAck = !!f.acknowledgedAt;
+                  return (
+                    <tr key={f.id} className={`border-b last:border-0 hover:bg-muted/30 align-top ${isAck ? "opacity-70" : ""}`}>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="font-medium">{formatRelativeTime(f.createdAt)}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {new Date(f.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium capitalize ${operationBadgeClass(f.operation)}`}>
+                          {f.operation}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {f.roomName ?? (f.roomId != null ? <span className="text-muted-foreground">#{f.roomId}</span> : <span className="text-muted-foreground">—</span>)}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {f.bookingId != null ? (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto p-0 font-mono text-xs"
+                            onClick={() => onOpenBooking(f.bookingId!)}
+                          >
+                            #{f.bookingId}
+                          </Button>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 max-w-[420px]">
+                        <div className="text-xs whitespace-pre-wrap break-words">{f.errorMessage}</div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {isAck ? (
+                          <div className="flex flex-col gap-1.5">
+                            <Badge variant="secondary" className="gap-1 w-fit text-xs">
+                              <CheckCircle2 className="h-3 w-3" /> Acknowledged
+                            </Badge>
+                            {f.acknowledgedByEmail && (
+                              <div className="text-xs text-muted-foreground">by {f.acknowledgedByEmail}</div>
+                            )}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs gap-1 w-fit"
+                              onClick={() => handleUnacknowledge(f.id)}
+                              disabled={unacknowledge.isPending}
+                            >
+                              Reopen
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2 text-xs gap-1"
+                            onClick={() => handleAcknowledge(f.id)}
+                            disabled={acknowledge.isPending}
+                          >
+                            <CheckCircle2 className="h-3 w-3" />
+                            Acknowledge
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

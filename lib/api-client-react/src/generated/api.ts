@@ -37,6 +37,7 @@ import type {
   GlobalSettingsUpdate,
   GraphFailureLog,
   HealthStatus,
+  ListAdminGraphFailuresParams,
   LocalUser,
   M365Status,
   MsTokenInput,
@@ -2591,21 +2592,28 @@ export const useReconcileBrandingLogos = <TError = ErrorType<unknown>,
       return useMutation(getReconcileBrandingLogosMutationOptions(options));
     }
 
-export const getListAdminGraphFailuresUrl = () => {
+export const getListAdminGraphFailuresUrl = (params?: ListAdminGraphFailuresParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/admin/graph-failures`
+  return stringifiedParams.length > 0 ? `/api/admin/graph-failures?${stringifiedParams}` : `/api/admin/graph-failures`
 }
 
 /**
  * Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
  * @summary List recent Microsoft 365 calendar sync failures
  */
-export const listAdminGraphFailures = async ( options?: RequestInit): Promise<GraphFailureLog[]> => {
+export const listAdminGraphFailures = async (params?: ListAdminGraphFailuresParams, options?: RequestInit): Promise<GraphFailureLog[]> => {
 
-  return customFetch<GraphFailureLog[]>(getListAdminGraphFailuresUrl(),
+  return customFetch<GraphFailureLog[]>(getListAdminGraphFailuresUrl(params),
   {
     ...options,
     method: 'GET'
@@ -2618,23 +2626,23 @@ export const listAdminGraphFailures = async ( options?: RequestInit): Promise<Gr
 
 
 
-export const getListAdminGraphFailuresQueryKey = () => {
+export const getListAdminGraphFailuresQueryKey = (params?: ListAdminGraphFailuresParams,) => {
     return [
-    `/api/admin/graph-failures`
+    `/api/admin/graph-failures`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListAdminGraphFailuresQueryOptions = <TData = Awaited<ReturnType<typeof listAdminGraphFailures>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListAdminGraphFailuresQueryOptions = <TData = Awaited<ReturnType<typeof listAdminGraphFailures>>, TError = ErrorType<unknown>>(params?: ListAdminGraphFailuresParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListAdminGraphFailuresQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListAdminGraphFailuresQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminGraphFailures>>> = ({ signal }) => listAdminGraphFailures({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminGraphFailures>>> = ({ signal }) => listAdminGraphFailures(params, { signal, ...requestOptions });
 
 
 
@@ -2652,11 +2660,11 @@ export type ListAdminGraphFailuresQueryError = ErrorType<unknown>
  */
 
 export function useListAdminGraphFailures<TData = Awaited<ReturnType<typeof listAdminGraphFailures>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListAdminGraphFailuresParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListAdminGraphFailuresQueryOptions(options)
+  const queryOptions = getListAdminGraphFailuresQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -2668,6 +2676,147 @@ export function useListAdminGraphFailures<TData = Awaited<ReturnType<typeof list
 
 
 
+
+export const getAcknowledgeAdminGraphFailureUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/graph-failures/${id}/acknowledge`
+}
+
+/**
+ * Records the current admin as having reviewed the failure so it can be hidden from the default view.
+ * @summary Mark a calendar sync failure as acknowledged
+ */
+export const acknowledgeAdminGraphFailure = async (id: number, options?: RequestInit): Promise<GraphFailureLog> => {
+
+  return customFetch<GraphFailureLog>(getAcknowledgeAdminGraphFailureUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getAcknowledgeAdminGraphFailureMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeAdminGraphFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof acknowledgeAdminGraphFailure>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['acknowledgeAdminGraphFailure'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof acknowledgeAdminGraphFailure>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  acknowledgeAdminGraphFailure(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type AcknowledgeAdminGraphFailureMutationResult = NonNullable<Awaited<ReturnType<typeof acknowledgeAdminGraphFailure>>>
+
+    export type AcknowledgeAdminGraphFailureMutationError = ErrorType<void>
+
+    /**
+ * @summary Mark a calendar sync failure as acknowledged
+ */
+export const useAcknowledgeAdminGraphFailure = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof acknowledgeAdminGraphFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof acknowledgeAdminGraphFailure>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getAcknowledgeAdminGraphFailureMutationOptions(options));
+    }
+
+export const getUnacknowledgeAdminGraphFailureUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/graph-failures/${id}/unacknowledge`
+}
+
+/**
+ * @summary Clear the acknowledgement on a calendar sync failure
+ */
+export const unacknowledgeAdminGraphFailure = async (id: number, options?: RequestInit): Promise<GraphFailureLog> => {
+
+  return customFetch<GraphFailureLog>(getUnacknowledgeAdminGraphFailureUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getUnacknowledgeAdminGraphFailureMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unacknowledgeAdminGraphFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unacknowledgeAdminGraphFailure>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['unacknowledgeAdminGraphFailure'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unacknowledgeAdminGraphFailure>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  unacknowledgeAdminGraphFailure(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnacknowledgeAdminGraphFailureMutationResult = NonNullable<Awaited<ReturnType<typeof unacknowledgeAdminGraphFailure>>>
+
+    export type UnacknowledgeAdminGraphFailureMutationError = ErrorType<void>
+
+    /**
+ * @summary Clear the acknowledgement on a calendar sync failure
+ */
+export const useUnacknowledgeAdminGraphFailure = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unacknowledgeAdminGraphFailure>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof unacknowledgeAdminGraphFailure>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getUnacknowledgeAdminGraphFailureMutationOptions(options));
+    }
 
 export const getListBookingAuditLogsUrl = (id: number,) => {
 

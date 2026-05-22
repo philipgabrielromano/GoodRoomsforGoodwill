@@ -29,6 +29,8 @@ export * from './globalSettings';
 export * from './globalSettingsUpdate';
 export * from './graphFailureLog';
 export * from './healthStatus';
+export * from './listAdminGraphFailuresOperation';
+export * from './listAdminGraphFailuresParams';
 export * from './localUser';
 export * from './m365Status';
 export * from './m365StatusStatus';

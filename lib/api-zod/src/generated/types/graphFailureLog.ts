@@ -21,4 +21,14 @@ export interface GraphFailureLog {
   bookingId?: number | null;
   errorMessage: string;
   createdAt: Date;
+  /**
+     * When an admin marked this entry as acknowledged. Null if still open.
+     * @nullable
+     */
+  acknowledgedAt?: Date | null;
+  /**
+     * Email of the admin who acknowledged this entry.
+     * @nullable
+     */
+  acknowledgedByEmail?: string | null;
 }

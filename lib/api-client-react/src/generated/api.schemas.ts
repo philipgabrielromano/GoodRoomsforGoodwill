@@ -375,6 +375,16 @@ export interface GraphFailureLog {
   bookingId?: number | null;
   errorMessage: string;
   createdAt: string;
+  /**
+     * When an admin marked this entry as acknowledged. Null if still open.
+     * @nullable
+     */
+  acknowledgedAt?: string | null;
+  /**
+     * Email of the admin who acknowledged this entry.
+     * @nullable
+     */
+  acknowledgedByEmail?: string | null;
 }
 
 /**
@@ -440,4 +450,28 @@ roomId: number;
  */
 date: string;
 };
+
+export type ListAdminGraphFailuresParams = {
+/**
+ * Only return failures for this room
+ */
+roomId?: number;
+/**
+ * Only return failures for this operation type
+ */
+operation?: ListAdminGraphFailuresOperation;
+/**
+ * When true, also include acknowledged entries. Defaults to false.
+ */
+includeAcknowledged?: boolean;
+};
+
+export type ListAdminGraphFailuresOperation = typeof ListAdminGraphFailuresOperation[keyof typeof ListAdminGraphFailuresOperation];
+
+
+export const ListAdminGraphFailuresOperation = {
+  create: 'create',
+  update: 'update',
+  delete: 'delete',
+} as const;
 

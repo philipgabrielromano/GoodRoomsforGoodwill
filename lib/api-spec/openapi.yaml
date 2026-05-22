@@ -685,6 +685,27 @@ paths:
       description: Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
       security:
         - BearerAuth: []
+      parameters:
+        - name: roomId
+          in: query
+          required: false
+          schema:
+            type: integer
+          description: Only return failures for this room
+        - name: operation
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [create, update, delete]
+          description: Only return failures for this operation type
+        - name: includeAcknowledged
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+          description: When true, also include acknowledged entries. Defaults to false.
       responses:
         "200":
           description: Recent failures (most recent first)
@@ -694,6 +715,53 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/GraphFailureLog"
+
+  /admin/graph-failures/{id}/acknowledge:
+    post:
+      operationId: acknowledgeAdminGraphFailure
+      tags: [admin]
+      summary: Mark a calendar sync failure as acknowledged
+      description: Records the current admin as having reviewed the failure so it can be hidden from the default view.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The updated failure entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphFailureLog"
+        "404":
+          description: Failure entry not found
+
+  /admin/graph-failures/{id}/unacknowledge:
+    post:
+      operationId: unacknowledgeAdminGraphFailure
+      tags: [admin]
+      summary: Clear the acknowledgement on a calendar sync failure
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The updated failure entry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphFailureLog"
+        "404":
+          description: Failure entry not found
 
   /bookings/{id}/audit-logs:
     get:
@@ -1318,6 +1386,13 @@ components:
         createdAt:
           type: string
           format: date-time
+        acknowledgedAt:
+          type: ["string", "null"]
+          format: date-time
+          description: When an admin marked this entry as acknowledged. Null if still open.
+        acknowledgedByEmail:
+          type: ["string", "null"]
+          description: Email of the admin who acknowledged this entry.
 
     BookingAuditLog:
       type: object

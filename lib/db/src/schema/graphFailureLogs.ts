@@ -11,9 +11,12 @@ export const graphFailureLogsTable = pgTable(
     bookingId: integer("booking_id"),
     errorMessage: text("error_message").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    acknowledgedByEmail: text("acknowledged_by_email"),
   },
   (t) => ({
     createdAtIdx: index("graph_failure_logs_created_at_idx").on(t.createdAt),
+    acknowledgedAtIdx: index("graph_failure_logs_acknowledged_at_idx").on(t.acknowledgedAt),
   }),
 );
 

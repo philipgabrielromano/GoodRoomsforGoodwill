@@ -641,6 +641,14 @@ export const ReconcileBrandingLogosResponse = zod.object({
  * Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
  * @summary List recent Microsoft 365 calendar sync failures
  */
+export const listAdminGraphFailuresQueryIncludeAcknowledgedDefault = false;
+
+export const ListAdminGraphFailuresQueryParams = zod.object({
+  "roomId": zod.coerce.number().optional().describe('Only return failures for this room'),
+  "operation": zod.enum(['create', 'update', 'delete']).optional().describe('Only return failures for this operation type'),
+  "includeAcknowledged": zod.coerce.boolean().default(listAdminGraphFailuresQueryIncludeAcknowledgedDefault).describe('When true, also include acknowledged entries. Defaults to false.')
+})
+
 export const ListAdminGraphFailuresResponseItem = zod.object({
   "id": zod.number(),
   "operation": zod.string().describe('e.g. \"create\", \"update\", \"delete\"'),
@@ -648,9 +656,52 @@ export const ListAdminGraphFailuresResponseItem = zod.object({
   "roomName": zod.string().nullish().describe('Room display name resolved at read time (null if room no longer exists)'),
   "bookingId": zod.number().nullish(),
   "errorMessage": zod.string(),
-  "createdAt": zod.coerce.date()
+  "createdAt": zod.coerce.date(),
+  "acknowledgedAt": zod.coerce.date().nullish().describe('When an admin marked this entry as acknowledged. Null if still open.'),
+  "acknowledgedByEmail": zod.string().nullish().describe('Email of the admin who acknowledged this entry.')
 })
 export const ListAdminGraphFailuresResponse = zod.array(ListAdminGraphFailuresResponseItem)
+
+
+/**
+ * Records the current admin as having reviewed the failure so it can be hidden from the default view.
+ * @summary Mark a calendar sync failure as acknowledged
+ */
+export const AcknowledgeAdminGraphFailureParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const AcknowledgeAdminGraphFailureResponse = zod.object({
+  "id": zod.number(),
+  "operation": zod.string().describe('e.g. \"create\", \"update\", \"delete\"'),
+  "roomId": zod.number().nullish(),
+  "roomName": zod.string().nullish().describe('Room display name resolved at read time (null if room no longer exists)'),
+  "bookingId": zod.number().nullish(),
+  "errorMessage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "acknowledgedAt": zod.coerce.date().nullish().describe('When an admin marked this entry as acknowledged. Null if still open.'),
+  "acknowledgedByEmail": zod.string().nullish().describe('Email of the admin who acknowledged this entry.')
+})
+
+
+/**
+ * @summary Clear the acknowledgement on a calendar sync failure
+ */
+export const UnacknowledgeAdminGraphFailureParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const UnacknowledgeAdminGraphFailureResponse = zod.object({
+  "id": zod.number(),
+  "operation": zod.string().describe('e.g. \"create\", \"update\", \"delete\"'),
+  "roomId": zod.number().nullish(),
+  "roomName": zod.string().nullish().describe('Room display name resolved at read time (null if room no longer exists)'),
+  "bookingId": zod.number().nullish(),
+  "errorMessage": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "acknowledgedAt": zod.coerce.date().nullish().describe('When an admin marked this entry as acknowledged. Null if still open.'),
+  "acknowledgedByEmail": zod.string().nullish().describe('Email of the admin who acknowledged this entry.')
+})
 
 
 /**
