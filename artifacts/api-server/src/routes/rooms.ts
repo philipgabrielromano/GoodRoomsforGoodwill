@@ -13,6 +13,9 @@ import {
   GetRoomStatsResponse,
 } from "@workspace/api-zod";
 import { getRoomCalendarEvents, verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
+import { fromZonedTime } from "date-fns-tz";
+
+const APP_TIMEZONE = "America/New_York";
 
 const router = Router();
 
@@ -180,9 +183,11 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
     });
   }
 
-  // Generate 30-minute time slots from 7am to 8pm
-  const workStart = new Date(`${dateStr}T07:00:00Z`);
-  const workEnd = new Date(`${dateStr}T20:00:00Z`);
+  // Generate 30-minute slots covering the office working day in Eastern Time:
+  // 8:00 AM ET start, 8:00 PM ET end. `fromZonedTime` correctly accounts for
+  // DST so the wall-clock hours stay fixed year-round.
+  const workStart = fromZonedTime(`${dateStr}T08:00:00`, APP_TIMEZONE);
+  const workEnd = fromZonedTime(`${dateStr}T20:00:00`, APP_TIMEZONE);
   const slotDuration = 30 * 60 * 1000;
 
   const slots = [];
@@ -272,8 +277,8 @@ router.get("/rooms/:id/availability", async (req, res): Promise<void> => {
     blockedSlots.push({ start: new Date(b.startAt), end: new Date(new Date(b.endAt).getTime() + room.bufferMinutes * 60000), bookingId: b.id });
     conflicts.push({ title: b.title, start: new Date(b.startAt).toISOString(), end: new Date(b.endAt).toISOString(), bookingId: b.id });
   }
-  const workStart = new Date(`${dateStr}T07:00:00Z`);
-  const workEnd = new Date(`${dateStr}T20:00:00Z`);
+  const workStart = fromZonedTime(`${dateStr}T08:00:00`, APP_TIMEZONE);
+  const workEnd = fromZonedTime(`${dateStr}T20:00:00`, APP_TIMEZONE);
   const slotDuration = 30 * 60 * 1000;
   const slots = [];
   let cursor = workStart.getTime();
