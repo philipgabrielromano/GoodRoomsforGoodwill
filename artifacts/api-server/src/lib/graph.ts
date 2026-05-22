@@ -185,7 +185,7 @@ export async function createRoomEvent(
 export async function updateRoomEvent(
   mailboxAddress: string,
   eventId: string,
-  updates: { subject?: string; body?: string },
+  updates: { subject?: string; body?: string; startDateTime?: string; endDateTime?: string },
 ): Promise<boolean> {
   if (!isConfigured()) {
     logger.warn("M365 not configured — skipping event update");
@@ -198,6 +198,12 @@ export async function updateRoomEvent(
   }
   if (updates.body !== undefined) {
     patchBody.body = { contentType: "text", content: updates.body };
+  }
+  if (updates.startDateTime !== undefined) {
+    patchBody.start = { dateTime: updates.startDateTime, timeZone: "UTC" };
+  }
+  if (updates.endDateTime !== undefined) {
+    patchBody.end = { dateTime: updates.endDateTime, timeZone: "UTC" };
   }
 
   if (Object.keys(patchBody).length === 0) return true;

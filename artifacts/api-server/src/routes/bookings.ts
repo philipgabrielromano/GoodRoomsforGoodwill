@@ -670,6 +670,42 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
         return;
       }
     }
+
+    // Check the room's Microsoft 365 calendar for conflicts, excluding this booking's own event
+    if (targetRoom && isGraphConfigured()) {
+      const bufferQueryStart = new Date(effectiveStart.getTime() - bufferMs);
+      const bufferQueryEnd = new Date(effectiveEnd.getTime() + bufferMs);
+      let calendarEvents;
+      try {
+        calendarEvents = await getRoomCalendarEvents(
+          targetRoom.mailboxAddress,
+          bufferQueryStart.toISOString(),
+          bufferQueryEnd.toISOString(),
+        );
+      } catch {
+        res.status(503).json({
+          error: "Unable to verify room calendar availability with Microsoft 365. Please try again shortly.",
+        });
+        return;
+      }
+
+      const ownEventId = !roomChanged ? booking.m365EventId : null;
+      const graphConflict = calendarEvents.some((ev) => {
+        if (ownEventId && ev.id === ownEventId) return false;
+        const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
+        const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
+        const evEndWithBuffer = new Date(evEnd.getTime() + bufferMs);
+        const newEndWithBuffer = new Date(effectiveEnd.getTime() + bufferMs);
+        return effectiveStart < evEndWithBuffer && newEndWithBuffer > evStart;
+      });
+
+      if (graphConflict) {
+        res.status(409).json({
+          error: `Time slot conflicts with an existing event in "${targetRoom.displayName}"'s Microsoft 365 calendar.`,
+        });
+        return;
+      }
+    }
   } else if (roomChanged) {
     // Room changed but time did not — still check conflicts against target room
     const [settings] = await db.select().from(settingsTable).limit(1);
@@ -727,18 +763,28 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, updated.roomId)).limit(1);
   const roomName = room?.displayName ?? "Unknown Room";
 
-  // Sync Microsoft 365 calendar event when title or notes changed
+  // Sync Microsoft 365 calendar event when title, notes, or time changed.
+  // Note: when the room changes, the existing event remains on the old room's calendar,
+  // so we skip the time/title sync in that case to avoid PATCHing the wrong mailbox.
   const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;
-  if (titleOrNotesChanged && updated.m365EventId && room && isGraphConfigured()) {
+  const shouldSyncGraph = (titleOrNotesChanged || timeChanged) && !roomChanged;
+  if (shouldSyncGraph && updated.m365EventId && room && isGraphConfigured()) {
     const eventBody =
       `Booked via Room Booking system.\nSetup: ${updated.setupConfig}\nSeats needed: ${updated.seatsNeeded}` +
       `${updated.notes ? `\nNotes: ${updated.notes}` : ""}` +
       `\n\nBooker: ${updated.bookedByName} <${updated.bookedByEmail}>`;
 
-    const ok = await updateRoomEvent(room.mailboxAddress, updated.m365EventId, {
-      subject: updated.title,
-      body: eventBody,
-    });
+    const graphUpdates: { subject?: string; body?: string; startDateTime?: string; endDateTime?: string } = {};
+    if (titleOrNotesChanged) {
+      graphUpdates.subject = updated.title;
+      graphUpdates.body = eventBody;
+    }
+    if (timeChanged) {
+      graphUpdates.startDateTime = updated.startAt.toISOString();
+      graphUpdates.endDateTime = updated.endAt.toISOString();
+    }
+
+    const ok = await updateRoomEvent(room.mailboxAddress, updated.m365EventId, graphUpdates);
     if (!ok) {
       req.log.warn(
         { bookingId: updated.id, eventId: updated.m365EventId },
