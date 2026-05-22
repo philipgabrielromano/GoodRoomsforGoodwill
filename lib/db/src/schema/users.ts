@@ -1,6 +1,9 @@
-import { pgTable, serial, text, boolean, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, boolean, timestamp, integer } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
+
+export const userApprovalStatuses = ["pending", "approved", "rejected"] as const;
+export type UserApprovalStatus = (typeof userApprovalStatuses)[number];
 
 export const usersTable = pgTable("users", {
   id: serial("id").primaryKey(),
@@ -9,6 +12,11 @@ export const usersTable = pgTable("users", {
   company: text("company").notNull().default(""),
   phone: text("phone"),
   isAdmin: boolean("is_admin").notNull().default(false),
+  approvalStatus: text("approval_status", { enum: userApprovalStatuses }).notNull().default("approved"),
+  approvedBy: integer("approved_by"),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  rejectedBy: integer("rejected_by"),
+  rejectedAt: timestamp("rejected_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 });

@@ -30,10 +30,28 @@ export default function Login() {
       login(response.token);
       toast.success("Welcome back");
       setLocation("/");
-    } catch {
-      toast.error("Login failed", {
-        description: "No account found with that email. Register if you are a new guest.",
-      });
+    } catch (err: unknown) {
+      const e = err as { status?: number; data?: { error?: string; code?: string } };
+      const code = e.data?.code;
+      if (code === "account_pending") {
+        toast.warning("Account awaiting approval", {
+          description: "Your account hasn't been approved by an administrator yet. Please check back soon.",
+          duration: 10000,
+        });
+      } else if (code === "account_rejected") {
+        toast.error("Account not approved", {
+          description: "Your account was not approved. Please contact an administrator.",
+          duration: 10000,
+        });
+      } else if (code === "account_not_found" || e.status === 401) {
+        toast.error("No account found", {
+          description: "We couldn't find an account with that email. Register if you're a new guest.",
+        });
+      } else {
+        toast.error("Login failed", {
+          description: e.data?.error ?? "Please try again.",
+        });
+      }
     }
   };
 

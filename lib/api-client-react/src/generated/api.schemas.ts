@@ -51,6 +51,56 @@ export interface LocalUser {
   createdAt: string;
 }
 
+export type RegistrationResultStatus = typeof RegistrationResultStatus[keyof typeof RegistrationResultStatus];
+
+
+export const RegistrationResultStatus = {
+  pending: 'pending',
+} as const;
+
+export interface RegistrationResult {
+  status: RegistrationResultStatus;
+  message: string;
+}
+
+export type AuthErrorCode = typeof AuthErrorCode[keyof typeof AuthErrorCode];
+
+
+export const AuthErrorCode = {
+  account_not_found: 'account_not_found',
+  account_pending: 'account_pending',
+  account_rejected: 'account_rejected',
+} as const;
+
+export interface AuthError {
+  error: string;
+  code: AuthErrorCode;
+}
+
+export type GuestUserApprovalStatus = typeof GuestUserApprovalStatus[keyof typeof GuestUserApprovalStatus];
+
+
+export const GuestUserApprovalStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+} as const;
+
+export interface GuestUser {
+  id: number;
+  name: string;
+  email: string;
+  company: string;
+  /** @nullable */
+  phone?: string | null;
+  approvalStatus: GuestUserApprovalStatus;
+  /** @nullable */
+  approvedAt?: string | null;
+  /** @nullable */
+  rejectedAt?: string | null;
+  createdAt: string;
+}
+
 export interface Room {
   id: number;
   displayName: string;
@@ -594,5 +644,19 @@ export const ListAdminGraphFailuresOperation = {
   create: 'create',
   update: 'update',
   delete: 'delete',
+} as const;
+
+export type ListAdminUsersParams = {
+status?: ListAdminUsersStatus;
+};
+
+export type ListAdminUsersStatus = typeof ListAdminUsersStatus[keyof typeof ListAdminUsersStatus];
+
+
+export const ListAdminUsersStatus = {
+  pending: 'pending',
+  approved: 'approved',
+  rejected: 'rejected',
+  all: 'all',
 } as const;
 

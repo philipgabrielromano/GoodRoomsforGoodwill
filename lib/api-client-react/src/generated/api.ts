@@ -24,6 +24,7 @@ import type {
   AdminContact,
   AdminContactInput,
   AdminDashboard,
+  AuthError,
   AuthResponse,
   Booking,
   BookingAuditLog,
@@ -36,12 +37,14 @@ import type {
   GlobalSettings,
   GlobalSettingsUpdate,
   GraphFailureLog,
+  GuestUser,
   HealthStatus,
   ListAdminGraphFailuresParams,
-  LocalUser,
+  ListAdminUsersParams,
   M365Status,
   MsTokenInput,
   ReconcileBrandingLogosResult,
+  RegistrationResult,
   Room,
   RoomAvailability,
   RoomInput,
@@ -156,11 +159,11 @@ export const getRegisterUserUrl = () => {
 }
 
 /**
- * @summary Register a non-tenant user
+ * @summary Register a non-tenant user (account requires admin approval)
  */
-export const registerUser = async (userRegistration: UserRegistration, options?: RequestInit): Promise<AuthResponse> => {
+export const registerUser = async (userRegistration: UserRegistration, options?: RequestInit): Promise<RegistrationResult> => {
 
-  return customFetch<AuthResponse>(getRegisterUserUrl(),
+  return customFetch<RegistrationResult>(getRegisterUserUrl(),
   {
     ...options,
     method: 'POST',
@@ -205,7 +208,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type RegisterUserMutationError = ErrorType<void>
 
     /**
- * @summary Register a non-tenant user
+ * @summary Register a non-tenant user (account requires admin approval)
  */
 export const useRegisterUser = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerUser>>, TError,{data: BodyType<UserRegistration>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -244,7 +247,7 @@ export const loginUser = async (userLogin: UserLogin, options?: RequestInit): Pr
 
 
 
-export const getLoginUserMutationOptions = <TError = ErrorType<void>,
+export const getLoginUserMutationOptions = <TError = ErrorType<AuthError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginUser>>, TError,{data: BodyType<UserLogin>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof loginUser>>, TError,{data: BodyType<UserLogin>}, TContext> => {
 
@@ -273,12 +276,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type LoginUserMutationResult = NonNullable<Awaited<ReturnType<typeof loginUser>>>
     export type LoginUserMutationBody = BodyType<UserLogin>
-    export type LoginUserMutationError = ErrorType<void>
+    export type LoginUserMutationError = ErrorType<AuthError>
 
     /**
  * @summary Login a non-tenant user by email
  */
-export const useLoginUser = <TError = ErrorType<void>,
+export const useLoginUser = <TError = ErrorType<AuthError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof loginUser>>, TError,{data: BodyType<UserLogin>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof loginUser>>,
@@ -2243,6 +2246,216 @@ export const useDeleteAdminContact = <TError = ErrorType<unknown>,
       return useMutation(getDeleteAdminContactMutationOptions(options));
     }
 
+export const getApproveAdminUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/users/${id}/approve`
+}
+
+/**
+ * @summary Approve a guest account so the user can log in
+ */
+export const approveAdminUser = async (id: number, options?: RequestInit): Promise<GuestUser> => {
+
+  return customFetch<GuestUser>(getApproveAdminUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getApproveAdminUserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof approveAdminUser>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['approveAdminUser'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof approveAdminUser>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  approveAdminUser(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApproveAdminUserMutationResult = NonNullable<Awaited<ReturnType<typeof approveAdminUser>>>
+
+    export type ApproveAdminUserMutationError = ErrorType<void>
+
+    /**
+ * @summary Approve a guest account so the user can log in
+ */
+export const useApproveAdminUser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof approveAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof approveAdminUser>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getApproveAdminUserMutationOptions(options));
+    }
+
+export const getRejectAdminUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/users/${id}/reject`
+}
+
+/**
+ * @summary Reject a pending guest account
+ */
+export const rejectAdminUser = async (id: number, options?: RequestInit): Promise<GuestUser> => {
+
+  return customFetch<GuestUser>(getRejectAdminUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getRejectAdminUserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof rejectAdminUser>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['rejectAdminUser'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof rejectAdminUser>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  rejectAdminUser(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RejectAdminUserMutationResult = NonNullable<Awaited<ReturnType<typeof rejectAdminUser>>>
+
+    export type RejectAdminUserMutationError = ErrorType<void>
+
+    /**
+ * @summary Reject a pending guest account
+ */
+export const useRejectAdminUser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof rejectAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof rejectAdminUser>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getRejectAdminUserMutationOptions(options));
+    }
+
+export const getRevokeAdminUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/users/${id}/revoke`
+}
+
+/**
+ * @summary Revoke approval from a previously approved guest account
+ */
+export const revokeAdminUser = async (id: number, options?: RequestInit): Promise<GuestUser> => {
+
+  return customFetch<GuestUser>(getRevokeAdminUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getRevokeAdminUserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof revokeAdminUser>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['revokeAdminUser'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof revokeAdminUser>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  revokeAdminUser(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RevokeAdminUserMutationResult = NonNullable<Awaited<ReturnType<typeof revokeAdminUser>>>
+
+    export type RevokeAdminUserMutationError = ErrorType<void>
+
+    /**
+ * @summary Revoke approval from a previously approved guest account
+ */
+export const useRevokeAdminUser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof revokeAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof revokeAdminUser>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getRevokeAdminUserMutationOptions(options));
+    }
+
 export const getGetBrandingUrl = () => {
 
 
@@ -3358,20 +3571,27 @@ export function useListBookingAuditLogs<TData = Awaited<ReturnType<typeof listBo
 
 
 
-export const getListAdminUsersUrl = () => {
+export const getListAdminUsersUrl = (params?: ListAdminUsersParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/admin/users`
+  return stringifiedParams.length > 0 ? `/api/admin/users?${stringifiedParams}` : `/api/admin/users`
 }
 
 /**
- * @summary List non-tenant registered users
+ * @summary List non-tenant registered users (optionally filtered by approval status)
  */
-export const listAdminUsers = async ( options?: RequestInit): Promise<LocalUser[]> => {
+export const listAdminUsers = async (params?: ListAdminUsersParams, options?: RequestInit): Promise<GuestUser[]> => {
 
-  return customFetch<LocalUser[]>(getListAdminUsersUrl(),
+  return customFetch<GuestUser[]>(getListAdminUsersUrl(params),
   {
     ...options,
     method: 'GET'
@@ -3384,23 +3604,23 @@ export const listAdminUsers = async ( options?: RequestInit): Promise<LocalUser[
 
 
 
-export const getListAdminUsersQueryKey = () => {
+export const getListAdminUsersQueryKey = (params?: ListAdminUsersParams,) => {
     return [
-    `/api/admin/users`
+    `/api/admin/users`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListAdminUsersQueryOptions = <TData = Awaited<ReturnType<typeof listAdminUsers>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListAdminUsersQueryOptions = <TData = Awaited<ReturnType<typeof listAdminUsers>>, TError = ErrorType<unknown>>(params?: ListAdminUsersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListAdminUsersQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListAdminUsersQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminUsers>>> = ({ signal }) => listAdminUsers({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminUsers>>> = ({ signal }) => listAdminUsers(params, { signal, ...requestOptions });
 
 
 
@@ -3414,15 +3634,15 @@ export type ListAdminUsersQueryError = ErrorType<unknown>
 
 
 /**
- * @summary List non-tenant registered users
+ * @summary List non-tenant registered users (optionally filtered by approval status)
  */
 
 export function useListAdminUsers<TData = Awaited<ReturnType<typeof listAdminUsers>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListAdminUsersParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminUsers>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListAdminUsersQueryOptions(options)
+  const queryOptions = getListAdminUsersQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

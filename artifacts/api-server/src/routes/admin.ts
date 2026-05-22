@@ -989,18 +989,107 @@ router.post("/admin/graph-failures/:id/unacknowledge", requireAuth, requireAdmin
   res.json(UnacknowledgeAdminGraphFailureResponse.parse(formatGraphFailureRow(row)));
 });
 
-// GET /admin/users
-router.get("/admin/users", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
-  const users = await db.select().from(usersTable);
-  const formatted = users.map(u => ({
+function formatGuestUser(u: typeof usersTable.$inferSelect) {
+  return {
     id: u.id,
     name: u.name,
     email: u.email,
     company: u.company,
     phone: u.phone ?? null,
+    approvalStatus: u.approvalStatus,
+    approvedAt: u.approvedAt ? u.approvedAt.toISOString() : null,
+    rejectedAt: u.rejectedAt ? u.rejectedAt.toISOString() : null,
     createdAt: u.createdAt.toISOString(),
-  }));
-  res.json(ListAdminUsersResponse.parse(formatted));
+  };
+}
+
+// GET /admin/users — List non-tenant users, filterable by status
+router.get("/admin/users", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const statusParam = typeof req.query.status === "string" ? req.query.status : "all";
+  const allowed = ["pending", "approved", "rejected", "all"] as const;
+  type Status = typeof allowed[number];
+  const status: Status = (allowed as readonly string[]).includes(statusParam) ? (statusParam as Status) : "all";
+
+  const rows = status === "all"
+    ? await db.select().from(usersTable)
+    : await db.select().from(usersTable).where(eq(usersTable.approvalStatus, status));
+
+  // Surface pending first, then most recent.
+  const statusOrder: Record<string, number> = { pending: 0, approved: 1, rejected: 2 };
+  rows.sort((a, b) => {
+    const so = (statusOrder[a.approvalStatus] ?? 99) - (statusOrder[b.approvalStatus] ?? 99);
+    if (so !== 0) return so;
+    return b.createdAt.getTime() - a.createdAt.getTime();
+  });
+
+  res.json(ListAdminUsersResponse.parse(rows.map(formatGuestUser)));
+});
+
+async function setUserApproval(
+  req: AuthRequest,
+  res: Parameters<Parameters<typeof router.post>[1]>[1],
+  action: "approve" | "reject" | "revoke",
+): Promise<void> {
+  const id = Number((req.params as { id?: string }).id);
+  if (!Number.isFinite(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
+  if (!user) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  if (user.isAdmin) {
+    res.status(400).json({ error: "Cannot change approval status of an admin account" });
+    return;
+  }
+
+  const actorId = Number((req as AuthRequest).user?.id);
+  const actorRef = Number.isFinite(actorId) ? actorId : null;
+  const now = new Date();
+
+  const patch: Partial<typeof usersTable.$inferInsert> = {};
+  if (action === "approve") {
+    patch.approvalStatus = "approved";
+    patch.approvedBy = actorRef;
+    patch.approvedAt = now;
+    patch.rejectedBy = null;
+    patch.rejectedAt = null;
+  } else if (action === "reject") {
+    patch.approvalStatus = "rejected";
+    patch.rejectedBy = actorRef;
+    patch.rejectedAt = now;
+    patch.approvedBy = null;
+    patch.approvedAt = null;
+  } else {
+    // revoke — move an approved user back to pending so they can no longer log in.
+    patch.approvalStatus = "pending";
+    patch.approvedBy = null;
+    patch.approvedAt = null;
+    patch.rejectedBy = null;
+    patch.rejectedAt = null;
+  }
+
+  const [updated] = await db.update(usersTable).set(patch).where(eq(usersTable.id, id)).returning();
+  req.log.info({ userId: id, action, by: actorRef }, "Guest account approval updated");
+  res.json(formatGuestUser(updated));
+}
+
+// POST /admin/users/:id/approve
+router.post("/admin/users/:id/approve", requireAuth, requireAdmin, async (req, res) => {
+  await setUserApproval(req as AuthRequest, res, "approve");
+});
+
+// POST /admin/users/:id/reject
+router.post("/admin/users/:id/reject", requireAuth, requireAdmin, async (req, res) => {
+  await setUserApproval(req as AuthRequest, res, "reject");
+});
+
+// POST /admin/users/:id/revoke
+router.post("/admin/users/:id/revoke", requireAuth, requireAdmin, async (req, res) => {
+  await setUserApproval(req as AuthRequest, res, "revoke");
 });
 
 export default router;

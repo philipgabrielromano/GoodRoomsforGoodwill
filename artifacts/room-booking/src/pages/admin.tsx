@@ -8,6 +8,12 @@ import {
   useGetAdminM365Status,
   useListAdminRooms,
   useListAdminContacts,
+  useListAdminUsers,
+  useApproveAdminUser,
+  useRejectAdminUser,
+  useRevokeAdminUser,
+  getListAdminUsersQueryKey,
+  type GuestUser,
   useListAdminBookings,
   useListAdminGraphFailures,
   useAcknowledgeAdminGraphFailure,
@@ -66,7 +72,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown, UserCheck, ShieldOff, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { expandHexForPicker, hexToHslString, hslStringToHex, isValidHex } from "@/lib/color";
 
@@ -154,9 +160,10 @@ function AdminTabs() {
 
   return (
       <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-6 max-w-4xl mb-8">
+        <TabsList className="grid w-full grid-cols-8 max-w-5xl mb-8">
           <TabsTrigger value="rooms" className="gap-2"><Building className="h-4 w-4" /> Spaces</TabsTrigger>
           <TabsTrigger value="bookings" className="gap-2"><CalendarDays className="h-4 w-4" /> Bookings</TabsTrigger>
+          <TabsTrigger value="users" className="gap-2"><Users className="h-4 w-4" /> Users<UsersTabBadge /></TabsTrigger>
           <TabsTrigger value="contacts" className="gap-2"><Users className="h-4 w-4" /> Contacts</TabsTrigger>
           <TabsTrigger value="sync-issues" className="gap-2"><AlertTriangle className="h-4 w-4" /> Sync Issues</TabsTrigger>
           <TabsTrigger value="branding" className="gap-2"><Paintbrush className="h-4 w-4" /> Branding</TabsTrigger>
@@ -169,6 +176,9 @@ function AdminTabs() {
         </TabsContent>
         <TabsContent value="bookings" className="animate-in fade-in">
           <BookingsManager focusBookingId={focusBookingId} onFocusHandled={() => setFocusBookingId(null)} />
+        </TabsContent>
+        <TabsContent value="users" className="animate-in fade-in">
+          <UsersManager />
         </TabsContent>
         <TabsContent value="contacts" className="animate-in fade-in">
           <ContactsManager />
@@ -2259,5 +2269,230 @@ function SetupConfigsManager() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+function UsersTabBadge() {
+  const { data } = useListAdminUsers({ status: "pending" });
+  const count = data?.length ?? 0;
+  if (count === 0) return null;
+  return (
+    <Badge variant="destructive" className="ml-1 h-5 min-w-5 px-1.5 text-xs">
+      {count}
+    </Badge>
+  );
+}
+
+function UsersManager() {
+  const qc = useQueryClient();
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
+  const { data: users, isLoading } = useListAdminUsers({ status: statusFilter });
+  const approve = useApproveAdminUser();
+  const reject = useRejectAdminUser();
+  const revoke = useRevokeAdminUser();
+
+  const [confirm, setConfirm] = useState<
+    | { action: "reject" | "revoke"; user: GuestUser }
+    | null
+  >(null);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminUsersQueryKey() });
+    qc.invalidateQueries({ queryKey: getListAdminUsersQueryKey({ status: "pending" }) });
+    qc.invalidateQueries({ queryKey: getListAdminUsersQueryKey({ status: "approved" }) });
+    qc.invalidateQueries({ queryKey: getListAdminUsersQueryKey({ status: "rejected" }) });
+    qc.invalidateQueries({ queryKey: getListAdminUsersQueryKey({ status: "all" }) });
+  };
+
+  const handleApprove = async (u: GuestUser) => {
+    try {
+      await approve.mutateAsync({ id: u.id });
+      toast.success(`Approved ${u.name}`, { description: `${u.email} can now sign in.` });
+      invalidate();
+    } catch (err) {
+      const e = err as { data?: { error?: string } };
+      toast.error("Failed to approve", { description: e.data?.error ?? "Please try again." });
+    }
+  };
+
+  const handleConfirm = async () => {
+    if (!confirm) return;
+    const { action, user } = confirm;
+    try {
+      if (action === "reject") {
+        await reject.mutateAsync({ id: user.id });
+        toast.success(`Rejected ${user.name}`, { description: "They will see a 'not approved' message on login." });
+      } else {
+        await revoke.mutateAsync({ id: user.id });
+        toast.success(`Revoked access for ${user.name}`, {
+          description: "They will be signed out on their next request and cannot log in again until re-approved.",
+        });
+      }
+      invalidate();
+    } catch (err) {
+      const e = err as { data?: { error?: string } };
+      toast.error("Action failed", { description: e.data?.error ?? "Please try again." });
+    } finally {
+      setConfirm(null);
+    }
+  };
+
+  const statusBadge = (s: string) => {
+    if (s === "pending") {
+      return <span className="px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">Pending</span>;
+    }
+    if (s === "approved") {
+      return <span className="px-2 py-1 rounded-full text-xs font-medium bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400">Approved</span>;
+    }
+    return <span className="px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400">Rejected</span>;
+  };
+
+  return (
+    <>
+      <div className="flex items-center gap-2 mb-4 flex-wrap">
+        <span className="text-sm text-muted-foreground">Filter:</span>
+        {(["pending", "approved", "rejected", "all"] as const).map((f) => (
+          <button
+            key={f}
+            onClick={() => setStatusFilter(f)}
+            className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors capitalize ${
+              statusFilter === f
+                ? "bg-primary text-primary-foreground border-primary"
+                : "bg-background text-muted-foreground border-border hover:border-primary"
+            }`}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Guest Users</CardTitle>
+          <CardDescription>
+            Approve, reject, or revoke guest accounts. Microsoft 365 tenant users and admins sign in via SSO and don't appear here.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {isLoading ? (
+            <div className="h-48 bg-muted animate-pulse rounded-md" />
+          ) : !users || users.length === 0 ? (
+            <div className="text-center py-12 text-muted-foreground">No guest users in this view.</div>
+          ) : (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="px-4 py-3 font-medium">Name</th>
+                    <th className="px-4 py-3 font-medium">Email</th>
+                    <th className="px-4 py-3 font-medium">Company</th>
+                    <th className="px-4 py-3 font-medium">Phone</th>
+                    <th className="px-4 py-3 font-medium">Registered</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium">{u.name}</td>
+                      <td className="px-4 py-3">{u.email}</td>
+                      <td className="px-4 py-3">{u.company || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="px-4 py-3">{u.phone || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {new Date(u.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+                      </td>
+                      <td className="px-4 py-3">{statusBadge(u.approvalStatus)}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {u.approvalStatus === "pending" && (
+                            <>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="gap-1 text-green-700 hover:text-green-800 hover:bg-green-50 dark:hover:bg-green-950"
+                                onClick={() => handleApprove(u)}
+                                disabled={approve.isPending}
+                              >
+                                <UserCheck className="h-3.5 w-3.5" /> Approve
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="gap-1 text-destructive"
+                                onClick={() => setConfirm({ action: "reject", user: u })}
+                              >
+                                <UserX className="h-3.5 w-3.5" /> Reject
+                              </Button>
+                            </>
+                          )}
+                          {u.approvalStatus === "approved" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="gap-1 text-destructive"
+                              onClick={() => setConfirm({ action: "revoke", user: u })}
+                            >
+                              <ShieldOff className="h-3.5 w-3.5" /> Revoke
+                            </Button>
+                          )}
+                          {u.approvalStatus === "rejected" && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="gap-1 text-green-700 hover:text-green-800 hover:bg-green-50 dark:hover:bg-green-950"
+                              onClick={() => handleApprove(u)}
+                              disabled={approve.isPending}
+                            >
+                              <UserCheck className="h-3.5 w-3.5" /> Approve
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <AlertDialog open={!!confirm} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirm?.action === "reject"
+                ? `Reject ${confirm.user.name}?`
+                : confirm
+                ? `Revoke access for ${confirm.user.name}?`
+                : ""}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirm?.action === "reject" ? (
+                <>
+                  This will block <strong>{confirm.user.email}</strong> from signing in. They'll see an
+                  "account not approved" message. You can re-approve them later if needed.
+                </>
+              ) : confirm ? (
+                <>
+                  <strong>{confirm.user.email}</strong> will no longer be able to sign in, and any active session
+                  will be invalidated on their next request. You can re-approve them later if needed.
+                </>
+              ) : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); void handleConfirm(); }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {confirm?.action === "reject" ? "Reject" : "Revoke"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }

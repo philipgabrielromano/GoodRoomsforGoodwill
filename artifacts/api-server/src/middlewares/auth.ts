@@ -1,5 +1,7 @@
 import jwt from "jsonwebtoken";
 import type { Request, Response, NextFunction } from "express";
+import { eq } from "drizzle-orm";
+import { db, usersTable } from "@workspace/db";
 
 const _jwtSecretRaw = process.env.SESSION_SECRET;
 if (!_jwtSecretRaw) {
@@ -20,20 +22,49 @@ export interface AuthRequest extends Request {
   user?: AuthUser;
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction): void {
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
   if (!authHeader?.startsWith("Bearer ")) {
     res.status(401).json({ error: "Unauthorized" });
     return;
   }
   const token = authHeader.slice(7);
+  let decoded: AuthUser;
   try {
-    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
-    (req as AuthRequest).user = decoded;
-    next();
+    decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
   } catch {
     res.status(401).json({ error: "Invalid or expired token" });
+    return;
   }
+
+  // Tenant (Microsoft SSO) users and admins are implicitly approved.
+  // For guest accounts, re-check approval status on every request so admin
+  // revocation takes effect immediately on the next request.
+  if (!decoded.isTenantUser && !decoded.isAdmin) {
+    const numericId = Number(decoded.id);
+    if (Number.isFinite(numericId)) {
+      const [row] = await db
+        .select({ approvalStatus: usersTable.approvalStatus })
+        .from(usersTable)
+        .where(eq(usersTable.id, numericId))
+        .limit(1);
+      if (!row) {
+        res.status(401).json({ error: "Account no longer exists", code: "account_not_found" });
+        return;
+      }
+      if (row.approvalStatus !== "approved") {
+        const code = row.approvalStatus === "pending" ? "account_pending" : "account_rejected";
+        const error = row.approvalStatus === "pending"
+          ? "Your account is awaiting admin approval."
+          : "Your account is not approved.";
+        res.status(403).json({ error, code });
+        return;
+      }
+    }
+  }
+
+  (req as AuthRequest).user = decoded;
+  next();
 }
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {

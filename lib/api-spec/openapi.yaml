@@ -40,7 +40,7 @@ paths:
     post:
       operationId: registerUser
       tags: [auth]
-      summary: Register a non-tenant user
+      summary: Register a non-tenant user (account requires admin approval)
       requestBody:
         required: true
         content:
@@ -49,11 +49,11 @@ paths:
               $ref: "#/components/schemas/UserRegistration"
       responses:
         "201":
-          description: User created and session token returned
+          description: Account created in pending state — admin approval required before sign-in
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AuthResponse"
+                $ref: "#/components/schemas/RegistrationResult"
         "409":
           description: Email already registered
 
@@ -76,7 +76,17 @@ paths:
               schema:
                 $ref: "#/components/schemas/AuthResponse"
         "401":
-          description: Invalid credentials
+          description: No matching account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthError"
+        "403":
+          description: Account is pending approval or has been rejected/revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthError"
 
   /auth/ms-validate:
     post:
@@ -623,6 +633,75 @@ paths:
         "204":
           description: Deleted
 
+  /admin/users/{id}/approve:
+    post:
+      operationId: approveAdminUser
+      tags: [admin]
+      summary: Approve a guest account so the user can log in
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestUser"
+        "404":
+          description: Not found
+
+  /admin/users/{id}/reject:
+    post:
+      operationId: rejectAdminUser
+      tags: [admin]
+      summary: Reject a pending guest account
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestUser"
+        "404":
+          description: Not found
+
+  /admin/users/{id}/revoke:
+    post:
+      operationId: revokeAdminUser
+      tags: [admin]
+      summary: Revoke approval from a previously approved guest account
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestUser"
+        "404":
+          description: Not found
+
   /admin/branding:
     get:
       operationId: getBranding
@@ -945,9 +1024,17 @@ paths:
     get:
       operationId: listAdminUsers
       tags: [admin]
-      summary: List non-tenant registered users
+      summary: List non-tenant registered users (optionally filtered by approval status)
       security:
         - BearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected, all]
+            default: all
       responses:
         "200":
           description: Users
@@ -956,7 +1043,7 @@ paths:
               schema:
                 type: array
                 items:
-                  $ref: "#/components/schemas/LocalUser"
+                  $ref: "#/components/schemas/GuestUser"
 
 components:
   securitySchemes:
@@ -1046,6 +1133,53 @@ components:
           type: string
         phone:
           type: ["string", "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    RegistrationResult:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [pending]
+        message:
+          type: string
+
+    AuthError:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+          enum: [account_not_found, account_pending, account_rejected]
+
+    GuestUser:
+      type: object
+      required: [id, name, email, company, approvalStatus, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        email:
+          type: string
+        company:
+          type: string
+        phone:
+          type: ["string", "null"]
+        approvalStatus:
+          type: string
+          enum: [pending, approved, rejected]
+        approvedAt:
+          type: ["string", "null"]
+          format: date-time
+        rejectedAt:
+          type: ["string", "null"]
+          format: date-time
         createdAt:
           type: string
           format: date-time

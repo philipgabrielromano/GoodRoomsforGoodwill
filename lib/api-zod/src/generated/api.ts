@@ -17,7 +17,7 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * @summary Register a non-tenant user
+ * @summary Register a non-tenant user (account requires admin approval)
  */
 
 
@@ -626,6 +626,66 @@ export const DeleteAdminContactParams = zod.object({
 
 
 /**
+ * @summary Approve a guest account so the user can log in
+ */
+export const ApproveAdminUserParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const ApproveAdminUserResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "email": zod.string(),
+  "company": zod.string(),
+  "phone": zod.string().nullish(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
+  "approvedAt": zod.coerce.date().nullish(),
+  "rejectedAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Reject a pending guest account
+ */
+export const RejectAdminUserParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const RejectAdminUserResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "email": zod.string(),
+  "company": zod.string(),
+  "phone": zod.string().nullish(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
+  "approvedAt": zod.coerce.date().nullish(),
+  "rejectedAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Revoke approval from a previously approved guest account
+ */
+export const RevokeAdminUserParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const RevokeAdminUserResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "email": zod.string(),
+  "company": zod.string(),
+  "phone": zod.string().nullish(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
+  "approvedAt": zod.coerce.date().nullish(),
+  "rejectedAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
  * @summary Get branding configuration
  */
 export const GetBrandingResponse = zod.object({
@@ -890,14 +950,23 @@ export const ListBookingAuditLogsResponse = zod.array(ListBookingAuditLogsRespon
 
 
 /**
- * @summary List non-tenant registered users
+ * @summary List non-tenant registered users (optionally filtered by approval status)
  */
+export const listAdminUsersQueryStatusDefault = `all`;
+
+export const ListAdminUsersQueryParams = zod.object({
+  "status": zod.enum(['pending', 'approved', 'rejected', 'all']).default(listAdminUsersQueryStatusDefault)
+})
+
 export const ListAdminUsersResponseItem = zod.object({
   "id": zod.number(),
   "name": zod.string(),
   "email": zod.string(),
   "company": zod.string(),
   "phone": zod.string().nullish(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
+  "approvedAt": zod.coerce.date().nullish(),
+  "rejectedAt": zod.coerce.date().nullish(),
   "createdAt": zod.coerce.date()
 })
 export const ListAdminUsersResponse = zod.array(ListAdminUsersResponseItem)
