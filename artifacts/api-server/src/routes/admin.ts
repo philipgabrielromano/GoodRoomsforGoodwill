@@ -24,6 +24,9 @@ import {
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
+import { objectStorageClient } from "../lib/objectStorage";
+import multer from "multer";
+import { randomUUID } from "crypto";
 
 const router = Router();
 
@@ -323,6 +326,181 @@ router.put("/admin/branding", requireAuth, requireAdmin, async (req, res): Promi
     accentColor2: updated.accentColor2,
     logoUrl: updated.logoUrl ?? null,
   }));
+});
+
+// Logo upload (multipart)
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+const LOGO_ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/svg+xml", "image/webp"]);
+const LOGO_EXT_BY_MIME: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/svg+xml": "svg",
+  "image/webp": "webp",
+};
+
+const logoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: LOGO_MAX_BYTES, files: 1 },
+});
+
+function getBrandingBucketAndPrefix(): { bucketName: string; prefix: string } {
+  const privateDir = process.env.PRIVATE_OBJECT_DIR;
+  if (!privateDir) {
+    throw new Error("PRIVATE_OBJECT_DIR not set");
+  }
+  const trimmed = privateDir.startsWith("/") ? privateDir.slice(1) : privateDir;
+  const parts = trimmed.split("/");
+  const bucketName = parts[0];
+  const dirPath = parts.slice(1).join("/");
+  const prefix = dirPath ? `${dirPath}/branding` : "branding";
+  return { bucketName, prefix };
+}
+
+async function deleteExistingLogoIfAny(currentLogoUrl: string | null | undefined): Promise<void> {
+  if (!currentLogoUrl) return;
+  const match = currentLogoUrl.match(/\/api\/admin\/branding\/logo\/([^/?#]+)$/);
+  if (!match) return;
+  const filename = match[1];
+  try {
+    const { bucketName, prefix } = getBrandingBucketAndPrefix();
+    await objectStorageClient.bucket(bucketName).file(`${prefix}/${filename}`).delete({ ignoreNotFound: true });
+  } catch (err) {
+    // best-effort cleanup; log via req.log handled by caller if needed
+    console.warn("Failed to delete previous logo object", err);
+  }
+}
+
+// POST /admin/branding/logo
+router.post(
+  "/admin/branding/logo",
+  requireAuth,
+  requireAdmin,
+  (req, res, next) => {
+    logoUpload.single("logo")(req, res, (err: unknown) => {
+      if (err) {
+        const e = err as { code?: string; message?: string };
+        if (e.code === "LIMIT_FILE_SIZE") {
+          res.status(413).json({ error: `Logo is too large. Maximum size is ${Math.round(LOGO_MAX_BYTES / 1024 / 1024)} MB.` });
+          return;
+        }
+        res.status(400).json({ error: e.message || "Upload failed" });
+        return;
+      }
+      next();
+    });
+  },
+  async (req, res): Promise<void> => {
+    const file = (req as unknown as { file?: Express.Multer.File }).file;
+    if (!file) {
+      res.status(400).json({ error: "No file uploaded. Attach an image as 'logo'." });
+      return;
+    }
+    if (!LOGO_ALLOWED_MIME.has(file.mimetype)) {
+      res.status(400).json({ error: "Unsupported file type. Use PNG, JPEG, SVG, or WebP." });
+      return;
+    }
+
+    const ext = LOGO_EXT_BY_MIME[file.mimetype] || "bin";
+    const filename = `${randomUUID()}.${ext}`;
+    const { bucketName, prefix } = getBrandingBucketAndPrefix();
+    const objectName = `${prefix}/${filename}`;
+
+    try {
+      await objectStorageClient
+        .bucket(bucketName)
+        .file(objectName)
+        .save(file.buffer, {
+          contentType: file.mimetype,
+          resumable: false,
+        });
+    } catch (err) {
+      req.log?.error({ err }, "Failed to upload logo to object storage");
+      res.status(500).json({ error: "Failed to store logo." });
+      return;
+    }
+
+    const logoUrl = `/api/admin/branding/logo/${filename}`;
+
+    const [existing] = await db.select().from(brandingTable).limit(1);
+    await deleteExistingLogoIfAny(existing?.logoUrl ?? null);
+
+    let updated;
+    if (existing) {
+      [updated] = await db.update(brandingTable).set({ logoUrl }).where(eq(brandingTable.id, existing.id)).returning();
+    } else {
+      [updated] = await db.insert(brandingTable).values({
+        appName: "GoodRooms",
+        primaryColor: "221 83% 53%",
+        accentColor1: "142 71% 45%",
+        accentColor2: "38 92% 50%",
+        logoUrl,
+      }).returning();
+    }
+
+    res.json(UpdateBrandingResponse.parse({
+      appName: updated.appName,
+      primaryColor: updated.primaryColor,
+      accentColor1: updated.accentColor1,
+      accentColor2: updated.accentColor2,
+      logoUrl: updated.logoUrl ?? null,
+    }));
+  },
+);
+
+// DELETE /admin/branding/logo
+router.delete("/admin/branding/logo", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
+  const [existing] = await db.select().from(brandingTable).limit(1);
+  await deleteExistingLogoIfAny(existing?.logoUrl ?? null);
+
+  let updated = existing;
+  if (existing) {
+    [updated] = await db.update(brandingTable).set({ logoUrl: null }).where(eq(brandingTable.id, existing.id)).returning();
+  }
+
+  if (!updated) {
+    res.status(204).end();
+    return;
+  }
+
+  res.json(UpdateBrandingResponse.parse({
+    appName: updated.appName,
+    primaryColor: updated.primaryColor,
+    accentColor1: updated.accentColor1,
+    accentColor2: updated.accentColor2,
+    logoUrl: updated.logoUrl ?? null,
+  }));
+});
+
+// GET /admin/branding/logo/:filename — public (served to all viewers, including unauthenticated)
+router.get("/admin/branding/logo/:filename", async (req, res): Promise<void> => {
+  const { filename } = req.params;
+  if (!/^[A-Za-z0-9_-]+\.(png|jpg|jpeg|svg|webp)$/i.test(filename)) {
+    res.status(400).json({ error: "Invalid filename" });
+    return;
+  }
+
+  try {
+    const { bucketName, prefix } = getBrandingBucketAndPrefix();
+    const file = objectStorageClient.bucket(bucketName).file(`${prefix}/${filename}`);
+    const [exists] = await file.exists();
+    if (!exists) {
+      res.status(404).json({ error: "Logo not found" });
+      return;
+    }
+    const [metadata] = await file.getMetadata();
+    res.setHeader("Content-Type", (metadata.contentType as string) || "application/octet-stream");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    file.createReadStream()
+      .on("error", (err) => {
+        req.log?.error({ err }, "Error streaming logo");
+        if (!res.headersSent) res.status(500).end();
+      })
+      .pipe(res);
+  } catch (err) {
+    req.log?.error({ err }, "Failed to serve logo");
+    if (!res.headersSent) res.status(500).json({ error: "Failed to serve logo" });
+  }
 });
 
 // GET /admin/settings

@@ -11,6 +11,14 @@ export function Layout({ children }: { children: ReactNode }) {
   const { data: branding } = useGetBranding();
 
   const appName = branding?.appName || "GoodRooms";
+  const logoUrl = branding?.logoUrl ?? null;
+  const initials = appName
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase() || "??";
 
   return (
     <div className="min-h-[100dvh] flex flex-col bg-background">
@@ -18,6 +26,20 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="container flex h-16 items-center justify-between mx-auto px-4 md:px-6">
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2 transition-opacity hover:opacity-80">
+              {logoUrl ? (
+                <img
+                  src={logoUrl}
+                  alt={`${appName} logo`}
+                  className="h-8 w-8 rounded-md object-contain bg-background"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold tracking-tight"
+                >
+                  {initials}
+                </span>
+              )}
               <span className="font-bold tracking-tight text-lg hidden sm:inline-block">
                 {appName}
               </span>

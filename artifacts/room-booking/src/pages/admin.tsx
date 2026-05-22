@@ -47,7 +47,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff } from "lucide-react";
 import { toast } from "sonner";
 
 function M365StatusBadge() {
@@ -904,10 +904,93 @@ function ContactsManager() {
 }
 
 function BrandingManager() {
+  const qc = useQueryClient();
   const { data: branding, isLoading } = useGetBranding();
   const updateBranding = useUpdateBranding();
 
   const [form, setForm] = useState({ appName: "", primaryColor: "", accentColor1: "", accentColor2: "" });
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [isRemovingLogo, setIsRemovingLogo] = useState(false);
+
+  const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+  const ACCEPTED = "image/png,image/jpeg,image/jpg,image/svg+xml,image/webp";
+
+  async function handleLogoUpload() {
+    if (!logoFile) return;
+    setLogoError(null);
+    setIsUploadingLogo(true);
+    try {
+      const fd = new FormData();
+      fd.append("logo", logoFile);
+      const token = localStorage.getItem("token");
+      const res = await fetch("/api/admin/branding/logo", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: fd,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `Upload failed (${res.status})`);
+      }
+      await qc.invalidateQueries();
+      setLogoFile(null);
+      toast.success("Logo uploaded");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to upload logo";
+      setLogoError(msg);
+      toast.error(msg);
+    } finally {
+      setIsUploadingLogo(false);
+    }
+  }
+
+  async function handleLogoRemove() {
+    setLogoError(null);
+    setIsRemovingLogo(true);
+    try {
+      const token = localStorage.getItem("token");
+      const res = await fetch("/api/admin/branding/logo", {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({} as { error?: string }));
+        throw new Error(body.error || `Remove failed (${res.status})`);
+      }
+      await qc.invalidateQueries();
+      toast.success("Logo removed");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to remove logo";
+      setLogoError(msg);
+      toast.error(msg);
+    } finally {
+      setIsRemovingLogo(false);
+    }
+  }
+
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    setLogoError(null);
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setLogoFile(null);
+      return;
+    }
+    if (!ACCEPTED.split(",").includes(file.type)) {
+      setLogoError("Unsupported file type. Use PNG, JPEG, SVG, or WebP.");
+      setLogoFile(null);
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setLogoError(`File is too large. Maximum size is ${Math.round(MAX_LOGO_BYTES / 1024 / 1024)} MB.`);
+      setLogoFile(null);
+      e.target.value = "";
+      return;
+    }
+    setLogoFile(file);
+  }
 
   useEffect(() => {
     if (branding) {
@@ -941,6 +1024,59 @@ function BrandingManager() {
           <CardDescription>Customize the look and feel. Colors use space-separated HSL values (e.g. "221 83% 53%").</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label>Logo</Label>
+            <div className="flex items-start gap-4">
+              <div className="h-20 w-20 shrink-0 rounded-md border bg-muted flex items-center justify-center overflow-hidden">
+                {branding?.logoUrl ? (
+                  <img
+                    src={branding.logoUrl}
+                    alt="Current logo"
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <ImageOff className="h-6 w-6 text-muted-foreground" />
+                )}
+              </div>
+              <div className="flex-1 space-y-2">
+                <Input
+                  type="file"
+                  accept={ACCEPTED}
+                  onChange={handleFileChange}
+                  disabled={isUploadingLogo || isRemovingLogo}
+                />
+                <p className="text-xs text-muted-foreground">
+                  PNG, JPEG, SVG, or WebP. Max {Math.round(MAX_LOGO_BYTES / 1024 / 1024)} MB. Shown next to the app name in the header.
+                </p>
+                {logoError && (
+                  <p className="text-xs text-destructive">{logoError}</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleLogoUpload}
+                    disabled={!logoFile || isUploadingLogo || isRemovingLogo}
+                  >
+                    {isUploadingLogo ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Upload logo
+                  </Button>
+                  {branding?.logoUrl && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleLogoRemove}
+                      disabled={isUploadingLogo || isRemovingLogo}
+                    >
+                      {isRemovingLogo ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
+                      Remove logo
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
           <div className="space-y-2">
             <Label htmlFor="appName">Application Name</Label>
             <Input id="appName" value={form.appName} onChange={e => setForm(f => ({ ...f, appName: e.target.value }))} />
