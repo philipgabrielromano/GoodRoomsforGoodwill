@@ -6,6 +6,7 @@ import {
   CreateBookingBody,
   GetBookingParams,
   CancelBookingParams,
+  UpdateBookingBody,
   ListBookingsResponse,
   ListUpcomingBookingsResponse,
   GetBookingResponse,
@@ -412,6 +413,115 @@ async function cleanupGraphEvents(
     }
   }
 }
+
+// PATCH /bookings/:id — Edit a single booking
+router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
+  const params = GetBookingParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const body = UpdateBookingBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.message });
+    return;
+  }
+
+  const user = (req as AuthRequest).user!;
+  const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
+
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+
+  if (booking.bookedByEmail !== user.email && !user.isAdmin) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  const updates: Partial<typeof bookingsTable.$inferInsert> = {};
+  if (body.data.title !== undefined) updates.title = body.data.title;
+  if (body.data.seatsNeeded !== undefined) updates.seatsNeeded = body.data.seatsNeeded;
+  if (body.data.setupConfig !== undefined) updates.setupConfig = body.data.setupConfig;
+  if ("notes" in body.data) updates.notes = body.data.notes ?? null;
+
+  const [updated] = await db.update(bookingsTable).set(updates).where(eq(bookingsTable.id, booking.id)).returning();
+
+  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+  const roomName = room?.displayName ?? "Unknown Room";
+
+  req.log.info({ bookingId: booking.id, userId: user.id }, "Booking updated");
+  res.json(GetBookingResponse.parse(formatBooking(updated, roomName)));
+});
+
+// PATCH /bookings/:id/series — Edit all future occurrences of a recurring series
+router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void> => {
+  const params = GetBookingParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const body = UpdateBookingBody.safeParse(req.body);
+  if (!body.success) {
+    res.status(400).json({ error: body.error.message });
+    return;
+  }
+
+  const user = (req as AuthRequest).user!;
+  const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
+
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+
+  if (booking.bookedByEmail !== user.email && !user.isAdmin) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+
+  if (!booking.recurringGroupId) {
+    res.status(404).json({ error: "This booking is not part of a recurring series." });
+    return;
+  }
+
+  const now = new Date();
+
+  const seriesBookings = await db.select().from(bookingsTable).where(
+    and(
+      eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+      eq(bookingsTable.status, "confirmed"),
+      gte(bookingsTable.startAt, now),
+    ),
+  );
+
+  if (seriesBookings.length === 0) {
+    res.status(404).json({ error: "No future bookings found in this series." });
+    return;
+  }
+
+  const updates: Partial<typeof bookingsTable.$inferInsert> = {};
+  if (body.data.title !== undefined) updates.title = body.data.title;
+  if (body.data.seatsNeeded !== undefined) updates.seatsNeeded = body.data.seatsNeeded;
+  if (body.data.setupConfig !== undefined) updates.setupConfig = body.data.setupConfig;
+  if ("notes" in body.data) updates.notes = body.data.notes ?? null;
+
+  const seriesIds = seriesBookings.map(b => b.id);
+  await db.update(bookingsTable).set(updates).where(inArray(bookingsTable.id, seriesIds));
+
+  const [updatedBooking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, booking.id)).limit(1);
+  const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+  const roomName = room?.displayName ?? "Unknown Room";
+
+  req.log.info(
+    { recurringGroupId: booking.recurringGroupId, updatedCount: seriesIds.length, userId: user.id },
+    "Recurring series updated",
+  );
+  res.json(GetBookingResponse.parse(formatBooking(updatedBooking, roomName)));
+});
 
 // GET /bookings/:id — Get a specific booking
 router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {

@@ -299,6 +299,35 @@ paths:
                 $ref: "#/components/schemas/Booking"
         "404":
           description: Not found
+    patch:
+      operationId: updateBooking
+      tags: [bookings]
+      summary: Update a single booking occurrence (title, seats, setup config, or notes)
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingUpdate"
+      responses:
+        "200":
+          description: Updated booking
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "403":
+          description: Forbidden
+        "404":
+          description: Not found
     delete:
       operationId: cancelBooking
       tags: [bookings]
@@ -318,6 +347,35 @@ paths:
           description: Not found
 
   /bookings/{id}/series:
+    patch:
+      operationId: updateBookingSeries
+      tags: [bookings]
+      summary: Update all future occurrences in the same recurring series
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BookingUpdate"
+      responses:
+        "200":
+          description: Updated booking (the one identified by id)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "403":
+          description: Forbidden
+        "404":
+          description: Not found or not part of a series
     delete:
       operationId: cancelBookingSeries
       tags: [bookings]
@@ -1016,6 +1074,21 @@ components:
           format: email
         roomId:
           type: ["integer", "null"]
+
+    BookingUpdate:
+      type: object
+      description: Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.
+      properties:
+        title:
+          type: string
+          minLength: 1
+        seatsNeeded:
+          type: integer
+          minimum: 1
+        setupConfig:
+          type: string
+        notes:
+          type: ["string", "null"]
 
     Branding:
       type: object

@@ -1,30 +1,68 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
-import { useListBookings, useCancelBooking, useCancelBookingSeries, getListBookingsQueryKey, getGetRoomStatsQueryKey } from "@workspace/api-client-react";
+import { useListBookings, useCancelBooking, useCancelBookingSeries, useUpdateBooking, useUpdateBookingSeries, getListBookingsQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Calendar, Clock, MapPin, Loader2, XCircle, Repeat } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Calendar, Clock, MapPin, Loader2, XCircle, Repeat, Pencil } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { Booking } from "@workspace/api-client-react";
+
+type EditForm = {
+  title: string;
+  seatsNeeded: number;
+  setupConfig: string;
+  notes: string;
+};
 
 export default function Bookings() {
   const { user, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
   const queryClient = useQueryClient();
-  
+
   const { data: bookings, isLoading: bookingsLoading } = useListBookings({
     query: {
       queryKey: getListBookingsQueryKey(),
       enabled: !!user,
-    }
+    },
   });
 
   const cancelMutation = useCancelBooking();
   const cancelSeriesMutation = useCancelBookingSeries();
+  const updateMutation = useUpdateBooking();
+  const updateSeriesMutation = useUpdateBookingSeries();
+
+  const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
+  const [editForm, setEditForm] = useState<EditForm>({ title: "", seatsNeeded: 1, setupConfig: "boardroom", notes: "" });
+  const [editSeries, setEditSeries] = useState(false);
+  const [showSeriesChoice, setShowSeriesChoice] = useState(false);
+  const [pendingEditBooking, setPendingEditBooking] = useState<Booking | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -40,7 +78,7 @@ export default function Bookings() {
       await cancelMutation.mutateAsync({ id });
       toast.success("Booking cancelled successfully");
       queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
-    } catch (e) {
+    } catch {
       toast.error("Failed to cancel booking");
     }
   };
@@ -50,13 +88,66 @@ export default function Bookings() {
       await cancelSeriesMutation.mutateAsync({ id });
       toast.success("Recurring series cancelled", { description: "All future occurrences have been removed." });
       queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
-    } catch (e) {
+    } catch {
       toast.error("Failed to cancel series");
     }
   };
 
+  const openEdit = (booking: Booking) => {
+    if (booking.recurringGroupId) {
+      setPendingEditBooking(booking);
+      setShowSeriesChoice(true);
+    } else {
+      startEdit(booking, false);
+    }
+  };
+
+  const startEdit = (booking: Booking, series: boolean) => {
+    setEditingBooking(booking);
+    setEditSeries(series);
+    setEditForm({
+      title: booking.title,
+      seatsNeeded: booking.seatsNeeded,
+      setupConfig: booking.setupConfig,
+      notes: booking.notes ?? "",
+    });
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingBooking) return;
+    const data = {
+      title: editForm.title,
+      seatsNeeded: editForm.seatsNeeded,
+      setupConfig: editForm.setupConfig,
+      notes: editForm.notes || null,
+    };
+    try {
+      if (editSeries) {
+        await updateSeriesMutation.mutateAsync({ id: editingBooking.id, data });
+        toast.success("Series updated", { description: "All future occurrences have been updated." });
+      } else {
+        await updateMutation.mutateAsync({ id: editingBooking.id, data });
+        toast.success("Booking updated");
+      }
+      queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
+      setEditingBooking(null);
+    } catch {
+      toast.error("Failed to update booking");
+    }
+  };
+
+  const setupOptions = [
+    { value: "boardroom", label: "Boardroom" },
+    { value: "classroom", label: "Classroom" },
+    { value: "u-shape", label: "U-Shape" },
+    { value: "theatre", label: "Theatre" },
+    { value: "hollow-square", label: "Hollow Square" },
+  ];
+
   const upcomingBookings = bookings?.filter(b => b.status === "confirmed" && new Date(b.endAt) > new Date()) || [];
   const pastBookings = bookings?.filter(b => b.status === "cancelled" || new Date(b.endAt) <= new Date()) || [];
+
+  const isSaving = updateMutation.isPending || updateSeriesMutation.isPending;
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
@@ -67,7 +158,7 @@ export default function Bookings() {
 
       <div className="space-y-6">
         <h2 className="text-xl font-semibold border-b pb-2">Upcoming</h2>
-        
+
         {bookingsLoading ? (
           <div className="space-y-4">
             {[1, 2].map(i => <div key={i} className="h-32 bg-muted animate-pulse rounded-lg" />)}
@@ -121,8 +212,17 @@ export default function Bookings() {
                       Setup: <span className="capitalize">{booking.setupConfig.replace("-", " ")}</span> • {booking.seatsNeeded} seats
                     </div>
                   </div>
-                  
+
                   <div className="flex justify-end gap-2 pt-2 border-t border-border/50">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="text-muted-foreground hover:text-foreground"
+                      onClick={() => openEdit(booking)}
+                    >
+                      <Pencil className="h-4 w-4 mr-2" /> Edit
+                    </Button>
+
                     {booking.recurringGroupId && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
@@ -139,7 +239,7 @@ export default function Bookings() {
                           </AlertDialogHeader>
                           <AlertDialogFooter>
                             <AlertDialogCancel>Keep Series</AlertDialogCancel>
-                            <AlertDialogAction 
+                            <AlertDialogAction
                               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                               onClick={() => handleCancelSeries(booking.id)}
                             >
@@ -166,7 +266,7 @@ export default function Bookings() {
                         </AlertDialogHeader>
                         <AlertDialogFooter>
                           <AlertDialogCancel>Keep Booking</AlertDialogCancel>
-                          <AlertDialogAction 
+                          <AlertDialogAction
                             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
                             onClick={() => handleCancel(booking.id)}
                           >
@@ -185,7 +285,7 @@ export default function Bookings() {
 
       <div className="space-y-6 pt-8">
         <h2 className="text-xl font-semibold border-b pb-2">History</h2>
-        
+
         {bookingsLoading ? null : pastBookings.length === 0 ? (
           <p className="text-muted-foreground text-sm">No past bookings found.</p>
         ) : (
@@ -214,6 +314,112 @@ export default function Bookings() {
           </div>
         )}
       </div>
+
+      {/* Series choice dialog */}
+      <AlertDialog open={showSeriesChoice} onOpenChange={setShowSeriesChoice}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Edit recurring booking</AlertDialogTitle>
+            <AlertDialogDescription>
+              This booking is part of a recurring series. Do you want to edit only this occurrence or all future occurrences?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2">
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setShowSeriesChoice(false);
+                if (pendingEditBooking) startEdit(pendingEditBooking, false);
+              }}
+            >
+              This occurrence only
+            </Button>
+            <AlertDialogAction
+              onClick={() => {
+                setShowSeriesChoice(false);
+                if (pendingEditBooking) startEdit(pendingEditBooking, true);
+              }}
+            >
+              All future occurrences
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Edit dialog */}
+      <Dialog open={!!editingBooking} onOpenChange={(open) => { if (!open) setEditingBooking(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {editSeries ? "Edit series" : "Edit booking"}
+            </DialogTitle>
+            <DialogDescription>
+              {editSeries
+                ? "Changes will be applied to all future occurrences in this series."
+                : `Editing booking for ${editingBooking?.roomName} on ${editingBooking ? format(parseISO(editingBooking.startAt), "MMM d, yyyy") : ""}.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-title">Title</Label>
+              <Input
+                id="edit-title"
+                value={editForm.title}
+                onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
+                placeholder="Meeting title"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-seats">Seats needed</Label>
+              <Input
+                id="edit-seats"
+                type="number"
+                min={1}
+                value={editForm.seatsNeeded}
+                onChange={e => setEditForm(f => ({ ...f, seatsNeeded: Math.max(1, parseInt(e.target.value) || 1) }))}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-setup">Setup configuration</Label>
+              <Select value={editForm.setupConfig} onValueChange={v => setEditForm(f => ({ ...f, setupConfig: v }))}>
+                <SelectTrigger id="edit-setup">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {setupOptions.map(opt => (
+                    <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-notes">Notes</Label>
+              <Textarea
+                id="edit-notes"
+                value={editForm.notes}
+                onChange={e => setEditForm(f => ({ ...f, notes: e.target.value }))}
+                placeholder="Any additional notes (optional)"
+                rows={3}
+              />
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setEditingBooking(null)} disabled={isSaving}>
+              Cancel
+            </Button>
+            <Button onClick={handleSaveEdit} disabled={isSaving || !editForm.title.trim()}>
+              {isSaving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Save changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
