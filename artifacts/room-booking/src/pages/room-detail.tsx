@@ -26,6 +26,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { format, parseISO, addDays, getDay } from "date-fns";
+import { formatET } from "@/lib/datetime";
 import { toast } from "sonner";
 import { useQueryClient, useQueries } from "@tanstack/react-query";
 
@@ -480,7 +481,7 @@ export default function RoomDetail() {
                                     : "hover:border-primary/50 hover:bg-primary/5 border-border bg-card"}
                             `}
                           >
-                            {format(parseISO(slot.start), "HH:mm")}
+                            {formatET(slot.start, "HH:mm")}
                           </button>
                         );
                       })}
@@ -488,7 +489,7 @@ export default function RoomDetail() {
                   )}
                   {startTime && !endTime && (
                     <p className="text-xs text-muted-foreground mt-2 text-center">
-                      Start: <span className="font-medium text-primary">{format(parseISO(startTime), "h:mm a")}</span> — click another slot to set the end time, or click the same slot for 30 min.
+                      Start: <span className="font-medium text-primary">{formatET(startTime, "h:mm a")} ET</span> — click another slot to set the end time, or click the same slot for 30 min.
                     </p>
                   )}
                   {startTime && endTime && (
@@ -497,7 +498,7 @@ export default function RoomDetail() {
                       <div>
                         <p className="text-sm font-medium text-primary">Selected Time</p>
                         <p className="text-sm">
-                          {format(parseISO(startTime), "h:mm a")} – {format(parseISO(endTime), "h:mm a")}
+                          {formatET(startTime, "h:mm a")} – {formatET(endTime, "h:mm a")} ET
                           <span className="ml-2 text-muted-foreground">
                             ({Math.round((new Date(endTime).getTime() - new Date(startTime).getTime()) / 60000)} min)
                           </span>

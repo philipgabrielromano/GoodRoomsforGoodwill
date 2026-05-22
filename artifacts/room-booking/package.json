@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "@azure/msal-browser": "^5.11.0"
+    "@azure/msal-browser": "^5.11.0",
+    "date-fns-tz": "^3.2.0"
   }
 }

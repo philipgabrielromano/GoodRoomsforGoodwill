@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Calendar, Clock, MapPin, Loader2, XCircle, Repeat, Pencil } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { formatET } from "@/lib/datetime";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -274,11 +274,11 @@ export default function Bookings() {
                   <div className="space-y-2 text-sm text-muted-foreground mb-4">
                     <div className="flex items-center gap-2 text-foreground font-medium">
                       <Calendar className="h-4 w-4 text-primary" />
-                      {format(parseISO(booking.startAt), "EEEE, MMMM d, yyyy")}
+                      {formatET(booking.startAt, "EEEE, MMMM d, yyyy")}
                     </div>
                     <div className="flex items-center gap-2 pl-6">
                       <Clock className="h-4 w-4" />
-                      {format(parseISO(booking.startAt), "h:mm a")} - {format(parseISO(booking.endAt), "h:mm a")}
+                      {formatET(booking.startAt, "h:mm a")} - {formatET(booking.endAt, "h:mm a")} ET
                     </div>
                     <div className="pl-6 pt-1 text-xs">
                       Setup: <span className="capitalize">{booking.setupConfig.replace("-", " ")}</span> • {booking.seatsNeeded} seats
@@ -331,7 +331,7 @@ export default function Bookings() {
                         <AlertDialogHeader>
                           <AlertDialogTitle>Cancel booking?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            Are you sure you want to cancel your reservation for {booking.roomName} on {format(parseISO(booking.startAt), "MMM d")}?
+                            Are you sure you want to cancel your reservation for {booking.roomName} on {formatET(booking.startAt, "MMM d")}?
                             {booking.recurringGroupId && " Only this occurrence will be cancelled — other bookings in the series remain."}
                             {" "}This action cannot be undone.
                           </AlertDialogDescription>
@@ -379,7 +379,7 @@ export default function Bookings() {
                   </div>
                 </CardHeader>
                 <CardContent className="text-sm text-muted-foreground pb-4">
-                  <div>{format(parseISO(booking.startAt), "MMM d, yyyy")} • {format(parseISO(booking.startAt), "h:mm a")} - {format(parseISO(booking.endAt), "h:mm a")}</div>
+                  <div>{formatET(booking.startAt, "MMM d, yyyy")} • {formatET(booking.startAt, "h:mm a")} - {formatET(booking.endAt, "h:mm a")} ET</div>
                 </CardContent>
               </Card>
             ))}
@@ -429,7 +429,7 @@ export default function Bookings() {
             <DialogDescription>
               {editSeries
                 ? "Changes will be applied to all future occurrences in this series."
-                : `Editing booking for ${editingBooking?.roomName} on ${editingBooking ? format(parseISO(editingBooking.startAt), "MMM d, yyyy") : ""}.`}
+                : `Editing booking for ${editingBooking?.roomName} on ${editingBooking ? formatET(editingBooking.startAt, "MMM d, yyyy") : ""}.`}
             </DialogDescription>
           </DialogHeader>
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
+import { formatLocaleET } from "@/lib/datetime";
 import {
   useGetAdminDashboard,
   useGetAdminM365Status,
@@ -431,7 +432,7 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
                       <td className="px-4 py-3 font-medium max-w-[180px] truncate">{booking.title}</td>
                       <td className="px-4 py-3">{booking.roomName}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        {new Date(booking.startAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+                        {formatLocaleET(booking.startAt)} ET
                       </td>
                       <td className="px-4 py-3">
                         <div className="leading-tight">
@@ -659,7 +660,7 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
             <AlertDialogTitle>Delete this booking?</AlertDialogTitle>
             <AlertDialogDescription>
               This will permanently remove "{deleteTarget?.title}" in {deleteTarget?.roomName} on{" "}
-              {deleteTarget ? new Date(deleteTarget.startAt).toLocaleString() : ""} from the system and from the room's Microsoft 365 calendar (if synced).
+              {deleteTarget ? `${formatLocaleET(deleteTarget.startAt, { dateStyle: "medium", timeStyle: "short" })} ET` : ""} from the system and from the room's Microsoft 365 calendar (if synced).
               The booker will be notified. This cannot be undone.
               {deleteTarget?.recurringGroupId && (
                 <span className="block mt-2 text-amber-700 dark:text-amber-400">
@@ -719,7 +720,7 @@ function formatAuditValue(field: string, value: unknown): string {
   if (field === "startAt" || field === "endAt") {
     const d = new Date(String(value));
     if (!Number.isNaN(d.getTime())) {
-      return d.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+      return `${formatLocaleET(d)} ET`;
     }
   }
   if (typeof value === "object") return JSON.stringify(value);
@@ -760,7 +761,7 @@ function BookingAuditDialog({ booking, onClose }: { booking: AdminBooking | null
                     <div className="text-xs text-muted-foreground">{entry.adminEmail}</div>
                   </div>
                   <div className="text-right text-xs text-muted-foreground">
-                    <div>{new Date(entry.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</div>
+                    <div>{formatLocaleET(entry.createdAt)} ET</div>
                     <div className="mt-0.5">{formatRelativeTime(typeof entry.createdAt === "string" ? entry.createdAt : new Date(entry.createdAt).toISOString())}</div>
                   </div>
                 </div>
@@ -809,7 +810,7 @@ function formatRelativeTime(iso: string): string {
   if (diffHours < 24) return `${diffHours}h ago`;
   const diffDays = Math.floor(diffHours / 24);
   if (diffDays < 30) return `${diffDays}d ago`;
-  return date.toLocaleDateString();
+  return date.toLocaleDateString(undefined, { timeZone: "America/New_York" });
 }
 
 function operationBadgeClass(op: string): string {
@@ -979,7 +980,7 @@ function GraphFailuresManager({ onOpenBooking }: { onOpenBooking: (bookingId: nu
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="font-medium">{formatRelativeTime(f.createdAt)}</div>
                         <div className="text-xs text-muted-foreground">
-                          {new Date(f.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+                          {formatLocaleET(f.createdAt)} ET
                         </div>
                       </td>
                       <td className="px-4 py-3">
