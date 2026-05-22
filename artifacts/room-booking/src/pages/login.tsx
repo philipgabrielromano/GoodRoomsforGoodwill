@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
-import { useLoginUser, useValidateMsToken } from "@workspace/api-client-react";
+import { useLoginUser, useValidateMsToken, useGetBranding } from "@workspace/api-client-react";
 import { isMsalConfigured, signInWithMicrosoft } from "@/lib/msal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,7 @@ export default function Login() {
 
   const loginMutation = useLoginUser();
   const validateMsToken = useValidateMsToken();
+  const { data: branding } = useGetBranding();
 
   const handleLocalLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,9 +69,17 @@ export default function Login() {
     <div className="min-h-[80vh] flex items-center justify-center p-4">
       <div className="w-full max-w-md animate-in fade-in zoom-in-95 duration-500">
         <div className="text-center mb-8">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary mb-4">
-            <Building2 className="h-6 w-6" />
-          </div>
+          {branding?.logoUrl ? (
+            <img
+              src={branding.logoUrl}
+              alt={branding.appName || "Logo"}
+              className="mx-auto h-12 w-auto mb-4 object-contain"
+            />
+          ) : (
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary mb-4">
+              <Building2 className="h-6 w-6" />
+            </div>
+          )}
           <h1 className="text-3xl font-bold tracking-tight">Welcome Back</h1>
           <p className="text-muted-foreground mt-2">Sign in to book a conference room.</p>
         </div>
