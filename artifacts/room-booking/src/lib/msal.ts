@@ -18,7 +18,7 @@ function getMsalConfig(): Configuration {
     auth: {
       clientId: clientId ?? "",
       authority: `https://login.microsoftonline.com/${tenantId ?? "common"}`,
-      redirectUri: `${window.location.origin}/blank.html`,
+      redirectUri: window.location.origin,
     },
     cache: {
       cacheLocation: "sessionStorage",
