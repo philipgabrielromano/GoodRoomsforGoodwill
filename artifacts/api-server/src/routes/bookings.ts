@@ -813,6 +813,42 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
         return;
       }
     }
+
+    // Also check the target room's Microsoft 365 calendar for conflicts.
+    // Since the room changed, the booking's own existing event is on the OLD
+    // room's mailbox, so no event should be excluded from the new room's check.
+    if (targetRoom && isGraphConfigured()) {
+      const bufferQueryStart = new Date(effectiveStart.getTime() - bufferMs);
+      const bufferQueryEnd = new Date(effectiveEnd.getTime() + bufferMs);
+      let calendarEvents;
+      try {
+        calendarEvents = await getRoomCalendarEvents(
+          targetRoom.mailboxAddress,
+          bufferQueryStart.toISOString(),
+          bufferQueryEnd.toISOString(),
+        );
+      } catch {
+        res.status(503).json({
+          error: "Unable to verify room calendar availability with Microsoft 365. Please try again shortly.",
+        });
+        return;
+      }
+
+      const graphConflict = calendarEvents.some((ev) => {
+        const evStart = new Date(ev.start.dateTime.endsWith("Z") ? ev.start.dateTime : ev.start.dateTime + "Z");
+        const evEnd = new Date(ev.end.dateTime.endsWith("Z") ? ev.end.dateTime : ev.end.dateTime + "Z");
+        const evEndWithBuffer = new Date(evEnd.getTime() + bufferMs);
+        const newEndWithBuffer = new Date(effectiveEnd.getTime() + bufferMs);
+        return effectiveStart < evEndWithBuffer && newEndWithBuffer > evStart;
+      });
+
+      if (graphConflict) {
+        res.status(409).json({
+          error: `Time slot conflicts with an existing event in "${targetRoom.displayName}"'s Microsoft 365 calendar.`,
+        });
+        return;
+      }
+    }
   }
 
   const updates: Partial<typeof bookingsTable.$inferInsert> = {};
@@ -823,6 +859,103 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   if (newStartAt) updates.startAt = newStartAt;
   if (newEndAt) updates.endAt = newEndAt;
   if (roomChanged) updates.roomId = effectiveRoomId;
+
+  // When the room changes and Graph is configured, move the calendar event:
+  // create a fresh event on the NEW room's mailbox, then delete the old one.
+  // Both Graph operations happen BEFORE the DB write so failures roll back
+  // cleanly (no DB drift, no orphaned events).
+  let oldRoomForMove: typeof roomsTable.$inferSelect | undefined;
+  if (roomChanged && targetRoom && isGraphConfigured()) {
+    const [r] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+    oldRoomForMove = r;
+
+    // Only attempt the move when there's an existing event to migrate, OR when
+    // Graph is configured (so the new room should get an event regardless).
+    const effectiveTitle = body.data.title ?? booking.title;
+    const effectiveSetupConfig = body.data.setupConfig ?? booking.setupConfig;
+    const effectiveSeats2 = body.data.seatsNeeded ?? booking.seatsNeeded;
+    const effectiveNotes = "notes" in body.data ? (body.data.notes ?? null) : booking.notes;
+    const eventBody =
+      `Booked via Room Booking system.\nSetup: ${effectiveSetupConfig}\nSeats needed: ${effectiveSeats2}` +
+      `${effectiveNotes ? `\nNotes: ${effectiveNotes}` : ""}`;
+
+    const newEventId = await createRoomEvent(
+      targetRoom.mailboxAddress,
+      effectiveTitle,
+      effectiveStart.toISOString(),
+      effectiveEnd.toISOString(),
+      booking.bookedByName,
+      booking.bookedByEmail,
+      eventBody,
+    );
+
+    if (!newEventId) {
+      await logGraphFailure(
+        "create",
+        targetRoom.id,
+        booking.id,
+        `Failed to create Microsoft 365 event on new room "${targetRoom.displayName}" (${targetRoom.mailboxAddress}) during room change for booking "${booking.title}".`,
+      );
+      sendGraphFailureNotification(
+        "create",
+        targetRoom.id,
+        targetRoom.displayName,
+        targetRoom.mailboxAddress,
+        `Room change failed.\nBooking ID: ${booking.id}\nBooking title: "${effectiveTitle}"\nBooked by: ${booking.bookedByName} (${booking.bookedByEmail})\nNew start: ${effectiveStart.toISOString()}\nNew end: ${effectiveEnd.toISOString()}\nNo changes were saved.`,
+      ).catch(() => {});
+      res.status(502).json({
+        error: "Failed to create a calendar event on the new room's Microsoft 365 mailbox. The booking was not changed.",
+      });
+      return;
+    }
+
+    if (booking.m365EventId && oldRoomForMove) {
+      try {
+        await deleteRoomEvent(oldRoomForMove.mailboxAddress, booking.m365EventId);
+      } catch (err) {
+        // Roll back: remove the event we just created on the new room so we
+        // don't leave duplicates on both calendars and don't drift the DB.
+        const errMsg = err instanceof Error ? err.message : String(err);
+        try {
+          await deleteRoomEvent(targetRoom.mailboxAddress, newEventId);
+        } catch (cleanupErr) {
+          const cleanupMsg = cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr);
+          await logGraphFailure(
+            "delete",
+            targetRoom.id,
+            booking.id,
+            `Orphaned Microsoft 365 event after room-change rollback. Event ${newEventId} on "${targetRoom.displayName}" could not be removed: ${cleanupMsg}`,
+          );
+          sendGraphFailureNotification(
+            "delete",
+            targetRoom.id,
+            targetRoom.displayName,
+            targetRoom.mailboxAddress,
+            `Room-change rollback could not delete the newly created event.\nOrphaned event ID: ${newEventId}\nBooking ID: ${booking.id}\nError: ${cleanupMsg}`,
+          ).catch(() => {});
+        }
+        await logGraphFailure(
+          "delete",
+          oldRoomForMove.id,
+          booking.id,
+          `Failed to delete old Microsoft 365 event ${booking.m365EventId} from "${oldRoomForMove.displayName}" during room change. Error: ${errMsg}`,
+        );
+        sendGraphFailureNotification(
+          "delete",
+          oldRoomForMove.id,
+          oldRoomForMove.displayName,
+          oldRoomForMove.mailboxAddress,
+          `Room change failed while removing the old event.\nBooking ID: ${booking.id}\nBooking title: "${booking.title}"\nOld event ID: ${booking.m365EventId}\nError: ${errMsg}\nNo changes were saved.`,
+        ).catch(() => {});
+        res.status(502).json({
+          error: "Failed to remove the existing calendar event from the previous room's Microsoft 365 mailbox. The booking was not changed.",
+        });
+        return;
+      }
+    }
+
+    updates.m365EventId = newEventId;
+  }
 
   const [updated] = await db.update(bookingsTable).set(updates).where(eq(bookingsTable.id, booking.id)).returning();
 
