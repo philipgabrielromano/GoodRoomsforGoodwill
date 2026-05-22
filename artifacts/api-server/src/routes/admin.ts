@@ -1,6 +1,6 @@
 import { Router } from "express";
-import { eq, count, gte, lte, and, inArray, isNotNull } from "drizzle-orm";
-import { db, roomsTable, bookingsTable, adminContactsTable, brandingTable, settingsTable, usersTable } from "@workspace/db";
+import { eq, count, gte, lte, and, inArray, isNotNull, desc } from "drizzle-orm";
+import { db, roomsTable, bookingsTable, adminContactsTable, brandingTable, settingsTable, usersTable, graphFailureLogsTable } from "@workspace/db";
 import {
   CreateAdminRoomBody,
   UpdateAdminRoomParams,
@@ -21,6 +21,7 @@ import {
   ListAdminUsersResponse,
   ListAdminBookingsResponse,
   CancelAdminSeriesParams,
+  ListAdminGraphFailuresResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
@@ -704,6 +705,40 @@ router.get("/admin/m365-status", requireAuth, requireAdmin, async (_req, res): P
     const message = err instanceof Error ? err.message : String(err);
     res.json({ status: "error", message: message.slice(0, 200) });
   }
+});
+
+// GET /admin/graph-failures — Recent Microsoft 365 calendar sync failures
+router.get("/admin/graph-failures", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
+  // Prune entries older than 30 days
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  await db.delete(graphFailureLogsTable).where(lte(graphFailureLogsTable.createdAt, cutoff));
+
+  const rows = await db
+    .select({
+      id: graphFailureLogsTable.id,
+      operation: graphFailureLogsTable.operation,
+      roomId: graphFailureLogsTable.roomId,
+      roomName: roomsTable.displayName,
+      bookingId: graphFailureLogsTable.bookingId,
+      errorMessage: graphFailureLogsTable.errorMessage,
+      createdAt: graphFailureLogsTable.createdAt,
+    })
+    .from(graphFailureLogsTable)
+    .leftJoin(roomsTable, eq(graphFailureLogsTable.roomId, roomsTable.id))
+    .orderBy(desc(graphFailureLogsTable.createdAt))
+    .limit(200);
+
+  const formatted = rows.map(r => ({
+    id: r.id,
+    operation: r.operation,
+    roomId: r.roomId ?? null,
+    roomName: r.roomName ?? null,
+    bookingId: r.bookingId ?? null,
+    errorMessage: r.errorMessage,
+    createdAt: r.createdAt.toISOString(),
+  }));
+
+  res.json(ListAdminGraphFailuresResponse.parse(formatted));
 });
 
 // GET /admin/users

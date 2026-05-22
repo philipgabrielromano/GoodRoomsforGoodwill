@@ -313,6 +313,23 @@ export interface GlobalSettingsUpdate {
   maxBookingMinutes?: number;
 }
 
+export interface GraphFailureLog {
+  id: number;
+  /** e.g. "create", "update", "delete" */
+  operation: string;
+  /** @nullable */
+  roomId?: number | null;
+  /**
+     * Room display name resolved at read time (null if room no longer exists)
+     * @nullable
+     */
+  roomName?: string | null;
+  /** @nullable */
+  bookingId?: number | null;
+  errorMessage: string;
+  createdAt: string;
+}
+
 /**
  * connected = credentials set and Graph probe succeeded; not_configured = env vars missing; error = credentials set but probe failed
  */

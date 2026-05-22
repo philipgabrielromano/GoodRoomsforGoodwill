@@ -8,6 +8,7 @@ import {
   useListAdminRooms,
   useListAdminContacts,
   useListAdminBookings,
+  useListAdminGraphFailures,
   useCancelAdminSeries,
   useUpdateBooking,
   useUpdateBookingSeries,
@@ -47,7 +48,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 function M365StatusBadge() {
@@ -119,10 +120,11 @@ export default function Admin() {
       <AdminStats />
 
       <Tabs defaultValue="rooms" className="w-full">
-        <TabsList className="grid w-full grid-cols-5 max-w-3xl mb-8">
+        <TabsList className="grid w-full grid-cols-6 max-w-4xl mb-8">
           <TabsTrigger value="rooms" className="gap-2"><Building className="h-4 w-4" /> Spaces</TabsTrigger>
           <TabsTrigger value="bookings" className="gap-2"><CalendarDays className="h-4 w-4" /> Bookings</TabsTrigger>
           <TabsTrigger value="contacts" className="gap-2"><Users className="h-4 w-4" /> Contacts</TabsTrigger>
+          <TabsTrigger value="sync-issues" className="gap-2"><AlertTriangle className="h-4 w-4" /> Sync Issues</TabsTrigger>
           <TabsTrigger value="branding" className="gap-2"><Paintbrush className="h-4 w-4" /> Branding</TabsTrigger>
           <TabsTrigger value="settings" className="gap-2"><Settings className="h-4 w-4" /> Settings</TabsTrigger>
         </TabsList>
@@ -135,6 +137,9 @@ export default function Admin() {
         </TabsContent>
         <TabsContent value="contacts" className="animate-in fade-in">
           <ContactsManager />
+        </TabsContent>
+        <TabsContent value="sync-issues" className="animate-in fade-in">
+          <GraphFailuresManager />
         </TabsContent>
         <TabsContent value="branding" className="animate-in fade-in">
           <BrandingManager />
@@ -491,6 +496,116 @@ function BookingsManager() {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+function formatRelativeTime(iso: string): string {
+  const date = new Date(iso);
+  const diffMs = Date.now() - date.getTime();
+  const diffMinutes = Math.floor(diffMs / 60000);
+  if (diffMinutes < 1) return "just now";
+  if (diffMinutes < 60) return `${diffMinutes}m ago`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours}h ago`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays < 30) return `${diffDays}d ago`;
+  return date.toLocaleDateString();
+}
+
+function operationBadgeClass(op: string): string {
+  switch (op) {
+    case "create":
+      return "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400";
+    case "update":
+      return "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400";
+    case "delete":
+      return "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400";
+    default:
+      return "bg-muted text-muted-foreground";
+  }
+}
+
+function GraphFailuresManager() {
+  const { data: failures, isLoading, refetch, isRefetching } = useListAdminGraphFailures();
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-start justify-between gap-4">
+        <div>
+          <CardTitle className="flex items-center gap-2">
+            <AlertTriangle className="h-5 w-5 text-amber-500" />
+            Calendar Sync Issues
+          </CardTitle>
+          <CardDescription>
+            Recent Microsoft 365 Graph API failures from creating, updating, or deleting room calendar events.
+            Entries older than 30 days are removed automatically.
+          </CardDescription>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => refetch()}
+          disabled={isLoading || isRefetching}
+          className="gap-1.5 whitespace-nowrap"
+        >
+          {isRefetching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          Refresh
+        </Button>
+      </CardHeader>
+      <CardContent>
+        {isLoading ? (
+          <div className="h-32 bg-muted animate-pulse rounded-md" />
+        ) : !failures || failures.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center">
+            <CheckCircle2 className="h-10 w-10 text-green-500 mb-3" />
+            <div className="font-medium">No recent sync failures</div>
+            <p className="text-sm text-muted-foreground mt-1">
+              Microsoft 365 calendar operations have been running cleanly.
+            </p>
+          </div>
+        ) : (
+          <div className="border rounded-md overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-muted/50 border-b">
+                <tr>
+                  <th className="px-4 py-3 font-medium">When</th>
+                  <th className="px-4 py-3 font-medium">Operation</th>
+                  <th className="px-4 py-3 font-medium">Room</th>
+                  <th className="px-4 py-3 font-medium">Booking</th>
+                  <th className="px-4 py-3 font-medium">Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {failures.map((f) => (
+                  <tr key={f.id} className="border-b last:border-0 hover:bg-muted/30 align-top">
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="font-medium">{formatRelativeTime(f.createdAt)}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {new Date(f.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium capitalize ${operationBadgeClass(f.operation)}`}>
+                        {f.operation}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {f.roomName ?? (f.roomId != null ? <span className="text-muted-foreground">#{f.roomId}</span> : <span className="text-muted-foreground">—</span>)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap font-mono text-xs">
+                      {f.bookingId != null ? `#${f.bookingId}` : <span className="text-muted-foreground">—</span>}
+                    </td>
+                    <td className="px-4 py-3 max-w-[480px]">
+                      <div className="text-xs whitespace-pre-wrap break-words">{f.errorMessage}</div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

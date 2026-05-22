@@ -661,6 +661,24 @@ paths:
               schema:
                 $ref: "#/components/schemas/M365Status"
 
+  /admin/graph-failures:
+    get:
+      operationId: listAdminGraphFailures
+      tags: [admin]
+      summary: List recent Microsoft 365 calendar sync failures
+      description: Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Recent failures (most recent first)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/GraphFailureLog"
+
   /admin/users:
     get:
       operationId: listAdminUsers
@@ -1163,6 +1181,28 @@ components:
           type: integer
         maxBookingMinutes:
           type: integer
+
+    GraphFailureLog:
+      type: object
+      required: [id, operation, errorMessage, createdAt]
+      properties:
+        id:
+          type: integer
+        operation:
+          type: string
+          description: e.g. "create", "update", "delete"
+        roomId:
+          type: ["integer", "null"]
+        roomName:
+          type: ["string", "null"]
+          description: Room display name resolved at read time (null if room no longer exists)
+        bookingId:
+          type: ["integer", "null"]
+        errorMessage:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
 
     M365Status:
       type: object

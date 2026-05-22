@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable } from "@workspace/db";
 import {
   CreateBookingBody,
   GetBookingParams,
@@ -37,6 +37,24 @@ function formatBooking(
     recurringGroupId: b.recurringGroupId ?? null,
     createdAt: b.createdAt.toISOString(),
   };
+}
+
+async function logGraphFailure(
+  operation: string,
+  roomId: number | null,
+  bookingId: number | null,
+  errorMessage: string,
+): Promise<void> {
+  try {
+    await db.insert(graphFailureLogsTable).values({
+      operation,
+      roomId,
+      bookingId,
+      errorMessage: errorMessage.slice(0, 2000),
+    });
+  } catch {
+    // Best-effort logging; never let it break the request path.
+  }
 }
 
 async function sendGraphFailureNotification(
@@ -370,6 +388,12 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
         );
 
         if (!eventId) {
+          await logGraphFailure(
+            "create",
+            room.id,
+            null,
+            `Failed to create Microsoft 365 calendar event for room "${room.displayName}" (${room.mailboxAddress}). Booking "${title}" by ${user.email} on ${occ.start.toISOString()}.`,
+          );
           sendGraphFailureNotification(
             "create",
             room.id,
@@ -448,10 +472,17 @@ async function cleanupGraphEvents(
         } catch (err) {
           // Best-effort cleanup; notify admins of orphaned event
           const room = rooms[ri];
+          const errMsg = err instanceof Error ? err.message : String(err);
+          await logGraphFailure(
+            "delete",
+            room.id,
+            null,
+            `Orphaned Microsoft 365 calendar event after rollback cleanup failed. Event ID ${eventId} in "${room.displayName}". Error: ${errMsg}`,
+          );
           const details =
             `An orphaned Microsoft 365 calendar event remains in the room's mailbox after booking rollback cleanup failed.\n` +
             `Orphaned event ID: ${eventId}\n` +
-            `Error: ${err instanceof Error ? err.message : String(err)}`;
+            `Error: ${errMsg}`;
           sendGraphFailureNotification("delete", room.id, room.displayName, room.mailboxAddress, details).catch(
             () => {},
           );
@@ -515,6 +546,12 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
       req.log.warn(
         { bookingId: updated.id, eventId: updated.m365EventId },
         "Booking updated in DB but Microsoft 365 event sync failed",
+      );
+      await logGraphFailure(
+        "update",
+        room.id,
+        updated.id,
+        `Failed to sync Microsoft 365 event after booking edit. Booking "${updated.title}" in "${room.displayName}" (event ${updated.m365EventId}).`,
       );
     }
   }
@@ -604,7 +641,15 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         subject: b.title,
         body: eventBody,
       });
-      if (!ok) graphFailureCount++;
+      if (!ok) {
+        graphFailureCount++;
+        await logGraphFailure(
+          "update",
+          r.id,
+          b.id,
+          `Failed to sync Microsoft 365 event during series edit. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}).`,
+        );
+      }
     }
     if (graphFailureCount > 0) {
       req.log.warn(
@@ -678,7 +723,14 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   if (booking.m365EventId && room) {
     try {
       await deleteRoomEvent(room.mailboxAddress, booking.m365EventId);
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      await logGraphFailure(
+        "delete",
+        room.id,
+        booking.id,
+        `Failed to delete Microsoft 365 event for booking "${booking.title}" in "${room.displayName}" (event ${booking.m365EventId}). Error: ${errMsg}`,
+      );
       sendGraphFailureNotification(
         "delete",
         room.id,
@@ -757,7 +809,14 @@ router.delete("/bookings/:id/series", requireAuth, async (req, res): Promise<voi
       if (room) {
         try {
           await deleteRoomEvent(room.mailboxAddress, b.m365EventId);
-        } catch {
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          await logGraphFailure(
+            "delete",
+            room.id,
+            b.id,
+            `Recurring series cancellation: failed to delete Microsoft 365 event for "${b.title}" in "${room.displayName}" (event ${b.m365EventId}). Error: ${errMsg}`,
+          );
           sendGraphFailureNotification(
             "delete",
             room.id,

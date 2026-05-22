@@ -24,6 +24,7 @@ export * from './currentUser';
 export * from './getRoomAvailabilityParams';
 export * from './globalSettings';
 export * from './globalSettingsUpdate';
+export * from './graphFailureLog';
 export * from './healthStatus';
 export * from './localUser';
 export * from './m365Status';

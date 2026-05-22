@@ -34,6 +34,7 @@ import type {
   GetRoomAvailabilityParams,
   GlobalSettings,
   GlobalSettingsUpdate,
+  GraphFailureLog,
   HealthStatus,
   LocalUser,
   M365Status,
@@ -2505,6 +2506,84 @@ export function useGetAdminM365Status<TData = Awaited<ReturnType<typeof getAdmin
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetAdminM365StatusQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListAdminGraphFailuresUrl = () => {
+
+
+
+
+  return `/api/admin/graph-failures`
+}
+
+/**
+ * Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
+ * @summary List recent Microsoft 365 calendar sync failures
+ */
+export const listAdminGraphFailures = async ( options?: RequestInit): Promise<GraphFailureLog[]> => {
+
+  return customFetch<GraphFailureLog[]>(getListAdminGraphFailuresUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminGraphFailuresQueryKey = () => {
+    return [
+    `/api/admin/graph-failures`
+    ] as const;
+    }
+
+
+export const getListAdminGraphFailuresQueryOptions = <TData = Awaited<ReturnType<typeof listAdminGraphFailures>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminGraphFailuresQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminGraphFailures>>> = ({ signal }) => listAdminGraphFailures({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminGraphFailuresQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminGraphFailures>>>
+export type ListAdminGraphFailuresQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List recent Microsoft 365 calendar sync failures
+ */
+
+export function useListAdminGraphFailures<TData = Awaited<ReturnType<typeof listAdminGraphFailures>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminGraphFailures>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminGraphFailuresQueryOptions(options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

@@ -608,6 +608,22 @@ export const GetAdminM365StatusResponse = zod.object({
 
 
 /**
+ * Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
+ * @summary List recent Microsoft 365 calendar sync failures
+ */
+export const ListAdminGraphFailuresResponseItem = zod.object({
+  "id": zod.number(),
+  "operation": zod.string().describe('e.g. \"create\", \"update\", \"delete\"'),
+  "roomId": zod.number().nullish(),
+  "roomName": zod.string().nullish().describe('Room display name resolved at read time (null if room no longer exists)'),
+  "bookingId": zod.number().nullish(),
+  "errorMessage": zod.string(),
+  "createdAt": zod.coerce.date()
+})
+export const ListAdminGraphFailuresResponse = zod.array(ListAdminGraphFailuresResponseItem)
+
+
+/**
  * @summary List non-tenant registered users
  */
 export const ListAdminUsersResponseItem = zod.object({
