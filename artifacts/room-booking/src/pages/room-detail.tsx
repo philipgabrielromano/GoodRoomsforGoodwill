@@ -297,16 +297,39 @@ export default function RoomDetail() {
     [occurrences.map(d => d.getTime()).join(",")]
   );
 
+  const AVAILABILITY_CONCURRENCY = 10;
+  const [enabledAvailabilityCount, setEnabledAvailabilityCount] = useState(AVAILABILITY_CONCURRENCY);
+
+  useEffect(() => {
+    setEnabledAvailabilityCount(AVAILABILITY_CONCURRENCY);
+  }, [occurrenceDateStrings, roomId, startTime, endTime]);
+
   const occurrenceAvailabilityQueries = useQueries({
     queries:
       startTime && endTime && occurrences.length > 0
-        ? occurrenceDateStrings.map(dateStr => ({
+        ? occurrenceDateStrings.map((dateStr, i) => ({
             queryKey: getGetRoomAvailabilityQueryKey({ roomId, date: dateStr }),
             queryFn: () => getRoomAvailability({ roomId, date: dateStr }),
             staleTime: 2 * 60 * 1000,
+            enabled: i < enabledAvailabilityCount,
           }))
         : [],
   });
+
+  const settledAvailabilityCount = occurrenceAvailabilityQueries.filter(
+    q => q.isSuccess || q.isError,
+  ).length;
+
+  useEffect(() => {
+    if (occurrenceDateStrings.length === 0) return;
+    const target = Math.min(
+      settledAvailabilityCount + AVAILABILITY_CONCURRENCY,
+      occurrenceDateStrings.length,
+    );
+    if (target > enabledAvailabilityCount) {
+      setEnabledAvailabilityCount(target);
+    }
+  }, [settledAvailabilityCount, occurrenceDateStrings.length, enabledAvailabilityCount]);
 
   const conflictingDates = useMemo(() => {
     if (!startTimeUTC || !endTimeUTC) return new Set<string>();
@@ -329,6 +352,11 @@ export default function RoomDetail() {
 
   const conflictCount = conflictingDates.size;
   const checkedCount = occurrenceAvailabilityQueries.filter(q => q.data).length;
+  const availabilityChecksInProgress =
+    startTime !== null &&
+    endTime !== null &&
+    occurrences.length > 0 &&
+    checkedCount < occurrences.length;
 
   if (authLoading || roomLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
   if (!user || !room) return null;
@@ -640,6 +668,16 @@ export default function RoomDetail() {
                             </span>
                             {occurrencesOpen ? <ChevronUp className="h-3.5 w-3.5 text-primary" /> : <ChevronDown className="h-3.5 w-3.5 text-primary" />}
                           </button>
+
+                          {/* Availability check progress */}
+                          {availabilityChecksInProgress && (
+                            <div className="px-3 py-2 text-xs text-muted-foreground bg-muted/40 border-b flex items-center gap-1.5">
+                              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primary/70" />
+                              <span>
+                                Checking availability… {checkedCount} of {occurrences.length}
+                              </span>
+                            </div>
+                          )}
 
                           {/* Conflict summary banner */}
                           {startTime && endTime && checkedCount > 0 && conflictCount > 0 && (
