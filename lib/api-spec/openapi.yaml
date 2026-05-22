@@ -969,6 +969,12 @@ components:
             minimum: 0
             maximum: 6
           description: "Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on."
+        skipDates:
+          type: array
+          items:
+            type: string
+            format: date
+          description: "Optional list of YYYY-MM-DD dates to exclude from the generated series (e.g. dates the client already knows have conflicts)."
 
     BookingInput:
       type: object

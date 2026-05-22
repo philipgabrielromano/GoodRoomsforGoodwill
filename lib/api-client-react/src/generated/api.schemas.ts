@@ -148,6 +148,8 @@ export interface BookingRecurrence {
   endDate: string;
   /** Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on. */
   daysOfWeek?: number[];
+  /** Optional list of YYYY-MM-DD dates to exclude from the generated series (e.g. dates the client already knows have conflicts). */
+  skipDates?: string[];
 }
 
 export interface BookingInput {

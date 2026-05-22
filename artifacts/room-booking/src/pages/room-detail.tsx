@@ -74,6 +74,7 @@ export default function RoomDetail() {
 
   // Recurrence preview state
   const [occurrencesOpen, setOccurrencesOpen] = useState(false);
+  const [skipConflicts, setSkipConflicts] = useState(false);
 
   // Multi-room state
   const [additionalRoomIds, setAdditionalRoomIds] = useState<number[]>([]);
@@ -139,6 +140,21 @@ export default function RoomDetail() {
       }
     }
     
+    const skipList =
+      enableRecurrence && skipConflicts && conflictingDates.size > 0
+        ? Array.from(conflictingDates)
+        : [];
+    const bookedCount = enableRecurrence
+      ? Math.max(0, occurrences.length - skipList.length)
+      : 1;
+
+    if (enableRecurrence && skipList.length > 0 && bookedCount === 0) {
+      toast.error("All occurrences have conflicts.", {
+        description: "There are no dates left to book once conflicts are skipped.",
+      });
+      return;
+    }
+
     try {
       await createBooking.mutateAsync({
         data: {
@@ -155,18 +171,26 @@ export default function RoomDetail() {
                 endDate: recurrenceEndMode === "date" ? recurrenceEndDate : undefined,
                 occurrenceCount: recurrenceEndMode === "count" ? parseInt(recurrenceCount, 10) : undefined,
                 daysOfWeek: recurrenceType === "custom" ? customDays : undefined,
+                skipDates: skipList.length > 0 ? skipList : undefined,
               }
             : undefined,
           additionalRoomIds: additionalRoomIds.length > 0 ? additionalRoomIds : undefined,
         }
       });
-      
+
       const isRecurring = enableRecurrence;
       const isMultiRoom = additionalRoomIds.length > 0;
       let desc = `You have booked ${room?.displayName}.`;
-      if (isRecurring && isMultiRoom) desc = `Series created across ${1 + additionalRoomIds.length} rooms.`;
-      else if (isRecurring) desc = `Recurring series created for ${room?.displayName}.`;
+      if (isRecurring && isMultiRoom) desc = `Series created across ${1 + additionalRoomIds.length} rooms (${bookedCount} date${bookedCount !== 1 ? "s" : ""} each).`;
+      else if (isRecurring) desc = `Recurring series created for ${room?.displayName} — ${bookedCount} date${bookedCount !== 1 ? "s" : ""} booked.`;
       else if (isMultiRoom) desc = `Booked ${1 + additionalRoomIds.length} rooms for this event.`;
+
+      if (isRecurring && skipList.length > 0) {
+        desc += ` Skipped ${skipList.length} conflicting date${skipList.length !== 1 ? "s" : ""}: ${skipList
+          .slice(0, 3)
+          .map(d => format(parseISO(d), "MMM d"))
+          .join(", ")}${skipList.length > 3 ? `, +${skipList.length - 3} more` : ""}.`;
+      }
 
       toast.success("Booking confirmed!", { description: desc });
       queryClient.invalidateQueries({ queryKey: getGetRoomAvailabilityQueryKey({ roomId, date: dateStr }) });
@@ -681,11 +705,26 @@ export default function RoomDetail() {
 
                           {/* Conflict summary banner */}
                           {startTime && endTime && checkedCount > 0 && conflictCount > 0 && (
-                            <div className="px-3 py-2 text-xs text-amber-700 bg-amber-50 border-b border-amber-100 flex items-start gap-1.5">
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-500" />
-                              <span>
-                                {conflictCount} of {occurrences.length} date{occurrences.length !== 1 ? "s" : ""} may be unavailable — you can still proceed.
-                              </span>
+                            <div className="px-3 py-2 text-xs text-amber-700 bg-amber-50 border-b border-amber-100 space-y-2">
+                              <div className="flex items-start gap-1.5">
+                                <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-500" />
+                                <span>
+                                  {conflictCount} of {occurrences.length} date{occurrences.length !== 1 ? "s" : ""} may be unavailable.
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 pl-5">
+                                <Checkbox
+                                  id="skipConflicts"
+                                  checked={skipConflicts}
+                                  onCheckedChange={v => setSkipConflicts(!!v)}
+                                />
+                                <Label
+                                  htmlFor="skipConflicts"
+                                  className="cursor-pointer text-xs font-medium text-amber-800"
+                                >
+                                  Skip conflicting dates ({occurrences.length - conflictCount} will be booked)
+                                </Label>
+                              </div>
                             </div>
                           )}
                           {startTime && endTime && checkedCount > 0 && conflictCount === 0 && (

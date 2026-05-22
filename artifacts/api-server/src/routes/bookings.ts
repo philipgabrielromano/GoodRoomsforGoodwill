@@ -223,12 +223,23 @@ async function sendBookingRescheduledNotification(
 function generateOccurrences(
   start: Date,
   end: Date,
-  recurrence: { type: string; endDate?: Date; occurrenceCount?: number; daysOfWeek?: number[] } | null | undefined,
+  recurrence: { type: string; endDate?: Date; occurrenceCount?: number; daysOfWeek?: number[]; skipDates?: Array<string | Date> } | null | undefined,
 ): Array<{ start: Date; end: Date }> {
   if (!recurrence) return [{ start, end }];
 
   const duration = end.getTime() - start.getTime();
   const maxCount = recurrence.occurrenceCount ?? 104;
+  const skipSet = new Set(
+    (recurrence.skipDates ?? []).map((s: string | Date) =>
+      typeof s === "string" ? s.slice(0, 10) : s.toISOString().slice(0, 10),
+    ),
+  );
+  const dateKey = (d: Date): string => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
 
   // Determine end boundary — either from endDate or a sentinel far in the future when using count-based
   const endDate = recurrence.endDate
@@ -261,7 +272,8 @@ function generateOccurrences(
     }
   }
 
-  return occurrences;
+  if (skipSet.size === 0) return occurrences;
+  return occurrences.filter(o => !skipSet.has(dateKey(o.start)));
 }
 
 // GET /bookings — User's own bookings

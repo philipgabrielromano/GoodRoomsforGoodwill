@@ -225,7 +225,8 @@ export const CreateBookingBody = zod.object({
   "recurrence": zod.object({
   "type": zod.enum(['daily', 'weekly', 'custom']).describe('daily: every day, weekly: same day each week, custom: specific days of the week'),
   "endDate": zod.coerce.date().describe('Last date (inclusive) for the recurrence series (YYYY-MM-DD)'),
-  "daysOfWeek": zod.array(zod.number().min(createBookingBodyRecurrenceDaysOfWeekItemMin).max(createBookingBodyRecurrenceDaysOfWeekItemMax)).optional().describe('Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on.')
+  "daysOfWeek": zod.array(zod.number().min(createBookingBodyRecurrenceDaysOfWeekItemMin).max(createBookingBodyRecurrenceDaysOfWeekItemMax)).optional().describe('Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on.'),
+  "skipDates": zod.array(zod.coerce.date()).optional().describe('Optional list of YYYY-MM-DD dates to exclude from the generated series (e.g. dates the client already knows have conflicts).')
 }).nullish().describe('Optional recurrence rule. Omit for a one-off booking.'),
   "additionalRoomIds": zod.array(zod.number()).optional().describe('Optional list of extra room IDs to book for the same time slot.')
 })
