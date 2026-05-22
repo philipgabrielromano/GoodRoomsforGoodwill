@@ -47,6 +47,12 @@ export async function signInWithMicrosoft(): Promise<string> {
   };
 
   const loginResult = await instance.loginPopup(loginRequest);
+  console.log("[MSAL] loginPopup result", {
+    hasAccessToken: !!loginResult.accessToken,
+    scopes: loginResult.scopes,
+    account: loginResult.account?.username,
+    tenantId: loginResult.tenantId,
+  });
 
   if (loginResult.accessToken) {
     return loginResult.accessToken;

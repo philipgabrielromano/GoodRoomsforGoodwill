@@ -54,11 +54,15 @@ export default function Login() {
       toast.success("Signed in with Microsoft");
       setLocation("/");
     } catch (err) {
+      console.error("[MS Login] failed", err);
       const msg = err instanceof Error ? err.message : "Microsoft sign-in failed";
       if (msg.includes("popup_window_error") || msg.includes("user_cancelled")) {
         toast.info("Sign-in cancelled");
       } else {
-        toast.error("Microsoft sign-in failed", { description: msg });
+        toast.error("Microsoft sign-in failed", {
+          description: msg,
+          duration: 15000,
+        });
       }
     } finally {
       setMsLoading(false);
