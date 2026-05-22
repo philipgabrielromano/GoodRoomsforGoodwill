@@ -18,9 +18,6 @@ export function Layout({ children }: { children: ReactNode }) {
         <div className="container flex h-16 items-center justify-between mx-auto px-4 md:px-6">
           <div className="flex items-center gap-6">
             <Link href="/" className="flex items-center gap-2 transition-opacity hover:opacity-80">
-              <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-primary-foreground font-bold font-mono tracking-tighter">
-                {appName.substring(0, 2).toUpperCase()}
-              </div>
               <span className="font-bold tracking-tight text-lg hidden sm:inline-block">
                 {appName}
               </span>
