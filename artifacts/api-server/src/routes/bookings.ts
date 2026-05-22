@@ -113,7 +113,7 @@ async function logGraphFailure(
 }
 
 async function sendGraphFailureNotification(
-  operation: "create" | "delete",
+  operation: "create" | "delete" | "update",
   roomId: number,
   roomName: string,
   mailboxAddress: string,
@@ -127,7 +127,7 @@ async function sendGraphFailureNotification(
   );
   const allContacts = [...globalContacts, ...roomContacts];
 
-  const opLabel = operation === "create" ? "created" : "deleted";
+  const opLabel = operation === "create" ? "created" : operation === "delete" ? "deleted" : "updated";
   const subject = `[Room Booking] Microsoft 365 Calendar Error — ${roomName}`;
   const content =
     `A Microsoft 365 calendar event could not be ${opLabel} for room "${roomName}" (${mailboxAddress}).\n\n` +
@@ -796,6 +796,28 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
         updated.id,
         `Failed to sync Microsoft 365 event after booking edit. Booking "${updated.title}" in "${room.displayName}" (event ${updated.m365EventId}).`,
       );
+      const changedFields: string[] = [];
+      if (body.data.title !== undefined) changedFields.push("title");
+      if ("notes" in body.data) changedFields.push("notes");
+      if (timeChanged) {
+        if (newStartAt) changedFields.push("startAt");
+        if (newEndAt) changedFields.push("endAt");
+      }
+      sendGraphFailureNotification(
+        "update",
+        room.id,
+        room.displayName,
+        room.mailboxAddress,
+        `Booking edit failed to sync to Microsoft 365.\n` +
+          `Booking ID: ${updated.id}\n` +
+          `Booking title: "${updated.title}"\n` +
+          `Room: ${room.displayName}\n` +
+          `Booked by: ${updated.bookedByName} (${updated.bookedByEmail})\n` +
+          `Changed field(s): ${changedFields.join(", ") || "(none)"}\n` +
+          `Start: ${updated.startAt.toISOString()}\n` +
+          `End: ${updated.endAt.toISOString()}\n` +
+          `M365 Event ID: ${updated.m365EventId}`,
+      ).catch(() => {});
     }
   }
 
@@ -1225,6 +1247,9 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   // Sync Microsoft 365 calendar events for each future occurrence when title or notes changed
   const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;
   if (titleOrNotesChanged && isGraphConfigured()) {
+    const changedFields: string[] = [];
+    if (body.data.title !== undefined) changedFields.push("title");
+    if ("notes" in body.data) changedFields.push("notes");
     let graphFailureCount = 0;
     for (const b of updatedSeries) {
       if (!b.m365EventId) continue;
@@ -1248,6 +1273,22 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
           b.id,
           `Failed to sync Microsoft 365 event during series edit. Booking "${b.title}" in "${r.displayName}" (event ${b.m365EventId}).`,
         );
+        sendGraphFailureNotification(
+          "update",
+          r.id,
+          r.displayName,
+          r.mailboxAddress,
+          `Series edit failed to sync to Microsoft 365.\n` +
+            `Booking ID: ${b.id}\n` +
+            `Recurring series ID: ${booking.recurringGroupId}\n` +
+            `Booking title: "${b.title}"\n` +
+            `Room: ${r.displayName}\n` +
+            `Booked by: ${b.bookedByName} (${b.bookedByEmail})\n` +
+            `Changed field(s): ${changedFields.join(", ") || "(none)"}\n` +
+            `Start: ${b.startAt.toISOString()}\n` +
+            `End: ${b.endAt.toISOString()}\n` +
+            `M365 Event ID: ${b.m365EventId}`,
+        ).catch(() => {});
       }
     }
     if (graphFailureCount > 0) {
