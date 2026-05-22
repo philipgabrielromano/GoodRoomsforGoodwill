@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useLocation, useParams } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { 
@@ -7,6 +7,7 @@ import {
   useGetRoomStats,
   useCreateBooking,
   useListRooms,
+  getRoomAvailability,
   getGetRoomQueryKey,
   getGetRoomAvailabilityQueryKey,
   getGetRoomStatsQueryKey,
@@ -21,10 +22,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp } from "lucide-react";
+import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { format, parseISO, addDays, getDay } from "date-fns";
 import { toast } from "sonner";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, useQueries } from "@tanstack/react-query";
 
 const SETUP_OPTIONS = [
   { value: "boardroom", label: "Boardroom" },
@@ -263,6 +264,49 @@ export default function RoomDetail() {
 
   const occurrences = computeOccurrences();
   const occurrencesCapped = occurrences.length === MAX_OCCURRENCES;
+
+  // Extract clock time from the selected start/end (UTC HH:MM:SS) for cross-date comparison
+  const startTimeUTC = startTime ? startTime.substring(11, 19) : null;
+  const endTimeUTC = endTime ? endTime.substring(11, 19) : null;
+
+  const occurrenceDateStrings = useMemo(
+    () => occurrences.map(d => format(d, "yyyy-MM-dd")),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [occurrences.map(d => d.getTime()).join(",")]
+  );
+
+  const occurrenceAvailabilityQueries = useQueries({
+    queries:
+      startTime && endTime && occurrences.length > 0
+        ? occurrenceDateStrings.map(dateStr => ({
+            queryKey: getGetRoomAvailabilityQueryKey({ roomId, date: dateStr }),
+            queryFn: () => getRoomAvailability({ roomId, date: dateStr }),
+            staleTime: 2 * 60 * 1000,
+          }))
+        : [],
+  });
+
+  const conflictingDates = useMemo(() => {
+    if (!startTimeUTC || !endTimeUTC) return new Set<string>();
+    const conflicts = new Set<string>();
+    occurrenceDateStrings.forEach((dateStr, i) => {
+      const result = occurrenceAvailabilityQueries[i];
+      if (!result?.data) return;
+      const occStart = `${dateStr}T${startTimeUTC}Z`;
+      const occEnd = `${dateStr}T${endTimeUTC}Z`;
+      const hasConflict = result.data.slots.some(
+        slot =>
+          !slot.available &&
+          new Date(slot.start) < new Date(occEnd) &&
+          new Date(slot.end) > new Date(occStart)
+      );
+      if (hasConflict) conflicts.add(dateStr);
+    });
+    return conflicts;
+  }, [occurrenceAvailabilityQueries, occurrenceDateStrings, startTimeUTC, endTimeUTC]);
+
+  const conflictCount = conflictingDates.size;
+  const checkedCount = occurrenceAvailabilityQueries.filter(q => q.data).length;
 
   if (authLoading || roomLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
   if (!user || !room) return null;
@@ -536,14 +580,43 @@ export default function RoomDetail() {
                             </span>
                             {occurrencesOpen ? <ChevronUp className="h-3.5 w-3.5 text-primary" /> : <ChevronDown className="h-3.5 w-3.5 text-primary" />}
                           </button>
+
+                          {/* Conflict summary banner */}
+                          {startTime && endTime && checkedCount > 0 && conflictCount > 0 && (
+                            <div className="px-3 py-2 text-xs text-amber-700 bg-amber-50 border-b border-amber-100 flex items-start gap-1.5">
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-500" />
+                              <span>
+                                {conflictCount} of {occurrences.length} date{occurrences.length !== 1 ? "s" : ""} may be unavailable — you can still proceed.
+                              </span>
+                            </div>
+                          )}
+                          {startTime && endTime && checkedCount > 0 && conflictCount === 0 && (
+                            <div className="px-3 py-2 text-xs text-green-700 bg-green-50 border-b border-green-100 flex items-center gap-1.5">
+                              <Check className="h-3.5 w-3.5 shrink-0 text-green-500" />
+                              All {occurrences.length} date{occurrences.length !== 1 ? "s" : ""} appear available.
+                            </div>
+                          )}
+
                           {occurrencesOpen && (
                             <div className="max-h-36 overflow-y-auto divide-y divide-border/50">
-                              {occurrences.map((d, i) => (
-                                <div key={i} className="px-3 py-1.5 text-xs text-muted-foreground flex items-center gap-2">
-                                  <span className="w-5 text-right text-primary/60 font-mono">{i + 1}.</span>
-                                  {format(d, "EEE, MMM d, yyyy")}
-                                </div>
-                              ))}
+                              {occurrences.map((d, i) => {
+                                const dateStr = occurrenceDateStrings[i];
+                                const isConflict = conflictingDates.has(dateStr);
+                                return (
+                                  <div
+                                    key={i}
+                                    className={`px-3 py-1.5 text-xs flex items-center gap-2 ${isConflict ? "bg-amber-50/60 text-amber-800" : "text-muted-foreground"}`}
+                                  >
+                                    <span className="w-5 text-right font-mono text-primary/60">{i + 1}.</span>
+                                    <span className={isConflict ? "line-through decoration-amber-400" : ""}>
+                                      {format(d, "EEE, MMM d, yyyy")}
+                                    </span>
+                                    {isConflict && (
+                                      <AlertTriangle className="h-3 w-3 text-amber-500 shrink-0 ml-auto" title="Conflict with existing booking" />
+                                    )}
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                           {occurrencesCapped && (
