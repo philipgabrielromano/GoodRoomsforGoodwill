@@ -957,6 +957,13 @@ router.delete("/admin/bookings/series/:groupId", requireAuth, requireAdmin, asyn
 });
 
 // GET /admin/m365-status
+//
+// Probes only whether we can acquire an app token for Microsoft Graph. We
+// intentionally do not call a specific Graph endpoint here because doing so
+// would force every tenant to grant that endpoint's permission (e.g.
+// /organization needs Organization.Read.All) just to light up this status.
+// Per-feature endpoints (room sync, calendar create, etc.) surface their own
+// 403s with clear messages when their specific permission is missing.
 router.get("/admin/m365-status", requireAuth, requireAdmin, async (_req, res): Promise<void> => {
   if (!isGraphConfigured()) {
     res.json({ status: "not_configured", message: "Microsoft 365 credentials are not set." });
@@ -964,16 +971,8 @@ router.get("/admin/m365-status", requireAuth, requireAdmin, async (_req, res): P
   }
 
   try {
-    const token = await getToken();
-    const response = await fetch("https://graph.microsoft.com/v1.0/organization?$top=1&$select=id", {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (response.ok) {
-      res.json({ status: "connected" });
-    } else {
-      const text = await response.text();
-      res.json({ status: "error", message: `Graph probe returned ${response.status}: ${text.slice(0, 120)}` });
-    }
+    await getToken();
+    res.json({ status: "connected" });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     res.json({ status: "error", message: message.slice(0, 200) });
