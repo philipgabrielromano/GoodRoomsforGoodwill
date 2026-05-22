@@ -37,7 +37,6 @@ import type {
   GlobalSettingsUpdate,
   GraphFailureLog,
   HealthStatus,
-  ImportRoomsFromM365Result,
   ListAdminGraphFailuresParams,
   LocalUser,
   M365Status,
@@ -49,6 +48,8 @@ import type {
   RoomStats,
   RoomUpdate,
   SearchRoomsParams,
+  SyncRoomsFromM365Input,
+  SyncRoomsFromM365Result,
   UserLogin,
   UserRegistration
 } from './api.schemas';
@@ -1789,37 +1790,55 @@ export const useCreateAdminRoom = <TError = ErrorType<unknown>,
       return useMutation(getCreateAdminRoomMutationOptions(options));
     }
 
-export const getImportRoomsFromM365Url = () => {
+export const getSyncRoomsFromM365Url = () => {
 
 
 
 
-  return `/api/admin/rooms/import-from-m365`
+  return `/api/admin/rooms/sync-from-m365`
 }
 
 /**
- * Calls the Microsoft Graph Places API to list all room mailboxes in the tenant, then creates a local room for each one that doesn't already exist (matched by mailbox address). Existing rooms are left untouched.
- * @summary Auto-discover and import room mailboxes from Microsoft 365
- */
-export const importRoomsFromM365 = async ( options?: RequestInit): Promise<ImportRoomsFromM365Result> => {
+ * Lists every room mailbox in the configured Microsoft 365 tenant via the
+Graph Places API and computes a reconciliation plan against local rooms
+(matched case-insensitively by mailbox address):
 
-  return customFetch<ImportRoomsFromM365Result>(getImportRoomsFromM365Url(),
+- **added** — tenant rooms with no matching local entry are created.
+- **updated** — local rooms whose `displayName` or `capacity` differs
+  from the tenant value are refreshed. Local-only fields
+  (`bufferMinutes`, `setupOptions`, `floor`, `building`, `description`)
+  are preserved. A room previously deactivated by sync is also
+  reactivated here.
+- **deactivated** — local rooms no longer present in the tenant are
+  marked `active=false`. Rooms are never deleted, so historical
+  bookings remain intact.
+
+Pass `{ "dryRun": true }` in the body to compute the plan **without
+applying any changes** — used by the admin UI to preview deactivations
+before the admin confirms.
+
+ * @summary Reconcile local rooms against the Microsoft 365 tenant directory
+ */
+export const syncRoomsFromM365 = async (syncRoomsFromM365Input?: SyncRoomsFromM365Input, options?: RequestInit): Promise<SyncRoomsFromM365Result> => {
+
+  return customFetch<SyncRoomsFromM365Result>(getSyncRoomsFromM365Url(),
   {
     ...options,
-    method: 'POST'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      syncRoomsFromM365Input,)
   }
 );}
 
 
 
 
-export const getImportRoomsFromM365MutationOptions = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importRoomsFromM365>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof importRoomsFromM365>>, TError,void, TContext> => {
+export const getSyncRoomsFromM365MutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncRoomsFromM365>>, TError,{data?: BodyType<SyncRoomsFromM365Input>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncRoomsFromM365>>, TError,{data?: BodyType<SyncRoomsFromM365Input>}, TContext> => {
 
-const mutationKey = ['importRoomsFromM365'];
+const mutationKey = ['syncRoomsFromM365'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -1829,10 +1848,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importRoomsFromM365>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncRoomsFromM365>>, {data?: BodyType<SyncRoomsFromM365Input>}> = (props) => {
+          const {data} = props ?? {};
 
-
-          return  importRoomsFromM365(requestOptions)
+          return  syncRoomsFromM365(data,requestOptions)
         }
 
 
@@ -1842,22 +1861,22 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type ImportRoomsFromM365MutationResult = NonNullable<Awaited<ReturnType<typeof importRoomsFromM365>>>
-
-    export type ImportRoomsFromM365MutationError = ErrorType<void>
+    export type SyncRoomsFromM365MutationResult = NonNullable<Awaited<ReturnType<typeof syncRoomsFromM365>>>
+    export type SyncRoomsFromM365MutationBody = BodyType<SyncRoomsFromM365Input> | undefined
+    export type SyncRoomsFromM365MutationError = ErrorType<void>
 
     /**
- * @summary Auto-discover and import room mailboxes from Microsoft 365
+ * @summary Reconcile local rooms against the Microsoft 365 tenant directory
  */
-export const useImportRoomsFromM365 = <TError = ErrorType<void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importRoomsFromM365>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useSyncRoomsFromM365 = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncRoomsFromM365>>, TError,{data?: BodyType<SyncRoomsFromM365Input>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof importRoomsFromM365>>,
+        Awaited<ReturnType<typeof syncRoomsFromM365>>,
         TError,
-        void,
+        {data?: BodyType<SyncRoomsFromM365Input>},
         TContext
       > => {
-      return useMutation(getImportRoomsFromM365MutationOptions(options));
+      return useMutation(getSyncRoomsFromM365MutationOptions(options));
     }
 
 export const getUpdateAdminRoomUrl = (id: number,) => {

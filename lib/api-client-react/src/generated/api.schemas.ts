@@ -105,15 +105,45 @@ export interface RoomUpdate {
   setupOptions?: string[];
 }
 
-export interface ImportRoomsFromM365Result {
-  /** Number of new rooms created in this run */
-  imported: number;
-  /** Number of rooms that already existed and were left untouched */
-  skipped: number;
-  /** Total number of room mailboxes discovered in the tenant */
-  total: number;
-  /** Newly imported rooms */
-  rooms: Room[];
+export interface SyncRoomsFromM365Input {
+  /** When true, compute and return the plan without applying any changes. */
+  dryRun?: boolean;
+}
+
+export interface SyncRoomAddedRecord {
+  displayName: string;
+  mailboxAddress: string;
+  capacity: number;
+}
+
+export interface SyncRoomUpdatedRecord {
+  id: number;
+  mailboxAddress: string;
+  displayNameBefore: string;
+  displayNameAfter: string;
+  capacityBefore: number;
+  capacityAfter: number;
+  /** True when this update is also reactivating a previously deactivated room. */
+  reactivated: boolean;
+}
+
+export interface SyncRoomDeactivatedRecord {
+  id: number;
+  displayName: string;
+  mailboxAddress: string;
+}
+
+export interface SyncRoomsFromM365Result {
+  /** True when the response represents a plan that was not applied. */
+  dryRun: boolean;
+  /** Total number of room mailboxes discovered in the tenant. */
+  tenantTotal: number;
+  added: number;
+  updated: number;
+  deactivated: number;
+  addedRooms: SyncRoomAddedRecord[];
+  updatedRooms: SyncRoomUpdatedRecord[];
+  deactivatedRooms: SyncRoomDeactivatedRecord[];
 }
 
 export interface TimeSlot {

@@ -476,25 +476,57 @@ export const CreateAdminRoomBody = zod.object({
 
 
 /**
- * Calls the Microsoft Graph Places API to list all room mailboxes in the tenant, then creates a local room for each one that doesn't already exist (matched by mailbox address). Existing rooms are left untouched.
- * @summary Auto-discover and import room mailboxes from Microsoft 365
+ * Lists every room mailbox in the configured Microsoft 365 tenant via the
+Graph Places API and computes a reconciliation plan against local rooms
+(matched case-insensitively by mailbox address):
+
+- **added** — tenant rooms with no matching local entry are created.
+- **updated** — local rooms whose `displayName` or `capacity` differs
+  from the tenant value are refreshed. Local-only fields
+  (`bufferMinutes`, `setupOptions`, `floor`, `building`, `description`)
+  are preserved. A room previously deactivated by sync is also
+  reactivated here.
+- **deactivated** — local rooms no longer present in the tenant are
+  marked `active=false`. Rooms are never deleted, so historical
+  bookings remain intact.
+
+Pass `{ "dryRun": true }` in the body to compute the plan **without
+applying any changes** — used by the admin UI to preview deactivations
+before the admin confirms.
+
+ * @summary Reconcile local rooms against the Microsoft 365 tenant directory
  */
-export const ImportRoomsFromM365Response = zod.object({
-  "imported": zod.number().describe('Number of new rooms created in this run'),
-  "skipped": zod.number().describe('Number of rooms that already existed and were left untouched'),
-  "total": zod.number().describe('Total number of room mailboxes discovered in the tenant'),
-  "rooms": zod.array(zod.object({
-  "id": zod.number(),
+export const syncRoomsFromM365BodyDryRunDefault = false;
+
+export const SyncRoomsFromM365Body = zod.object({
+  "dryRun": zod.boolean().default(syncRoomsFromM365BodyDryRunDefault).describe('When true, compute and return the plan without applying any changes.')
+})
+
+export const SyncRoomsFromM365Response = zod.object({
+  "dryRun": zod.boolean().describe('True when the response represents a plan that was not applied.'),
+  "tenantTotal": zod.number().describe('Total number of room mailboxes discovered in the tenant.'),
+  "added": zod.number(),
+  "updated": zod.number(),
+  "deactivated": zod.number(),
+  "addedRooms": zod.array(zod.object({
   "displayName": zod.string(),
   "mailboxAddress": zod.string(),
-  "capacity": zod.number(),
-  "bufferMinutes": zod.number().describe('Minutes of buffer time after each booking'),
-  "active": zod.boolean(),
-  "floor": zod.string().nullish(),
-  "building": zod.string().nullish(),
-  "description": zod.string().nullish(),
-  "setupOptions": zod.array(zod.string())
-})).describe('Newly imported rooms')
+  "capacity": zod.number()
+})),
+  "updatedRooms": zod.array(zod.object({
+  "id": zod.number(),
+  "mailboxAddress": zod.string(),
+  "displayNameBefore": zod.string(),
+  "displayNameAfter": zod.string(),
+  "capacityBefore": zod.number(),
+  "capacityAfter": zod.number(),
+  "reactivated": zod.boolean().describe('True when this update is also reactivating a previously deactivated room.')
+})),
+  "deactivatedRooms": zod.array(zod.object({
+  "id": zod.number(),
+  "displayName": zod.string(),
+  "mailboxAddress": zod.string()
+}))
 })
 
 

@@ -23,7 +23,8 @@ import {
   useCreateAdminRoom,
   useUpdateAdminRoom,
   useDeleteAdminRoom,
-  useImportRoomsFromM365,
+  useSyncRoomsFromM365,
+  type SyncRoomsFromM365Result,
   useCreateAdminContact,
   useDeleteAdminContact,
   getListAdminRoomsQueryKey,
@@ -1034,35 +1035,55 @@ function RoomsManager() {
   const createRoom = useCreateAdminRoom();
   const updateRoom = useUpdateAdminRoom();
   const deleteRoom = useDeleteAdminRoom();
-  const importRooms = useImportRoomsFromM365();
+  const syncRooms = useSyncRoomsFromM365();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [form, setForm] = useState<RoomFormData>(emptyRoomForm());
   const [deleteTarget, setDeleteTarget] = useState<Room | null>(null);
-  const [importConfirmOpen, setImportConfirmOpen] = useState(false);
+  const [syncPlan, setSyncPlan] = useState<SyncRoomsFromM365Result | null>(null);
+  const [isApplyingSync, setIsApplyingSync] = useState(false);
 
-  const handleImportFromM365 = async () => {
-    setImportConfirmOpen(false);
+  const handleStartSync = async () => {
     try {
-      const result = await importRooms.mutateAsync();
-      if (result.imported === 0 && result.total === 0) {
-        toast.info("No room mailboxes found in your Microsoft 365 tenant.");
-      } else if (result.imported === 0) {
-        toast.info(`All ${result.total} M365 rooms already exist locally. Nothing to import.`);
-      } else {
-        toast.success(`Imported ${result.imported} room${result.imported !== 1 ? "s" : ""} from Microsoft 365.`, {
-          description: result.skipped > 0 ? `${result.skipped} existing room${result.skipped !== 1 ? "s" : ""} were left untouched.` : undefined,
+      const plan = await syncRooms.mutateAsync({ data: { dryRun: true } });
+      if (plan.added === 0 && plan.updated === 0 && plan.deactivated === 0) {
+        toast.success("Already in sync with Microsoft 365 — nothing to change.", {
+          description: `${plan.tenantTotal} tenant room${plan.tenantTotal !== 1 ? "s" : ""} match your local directory.`,
         });
+        return;
       }
-      invalidate();
+      setSyncPlan(plan);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to import rooms from Microsoft 365";
+      const message = err instanceof Error ? err.message : "Failed to load preview from Microsoft 365";
       toast.error(message, { duration: 10000 });
     }
   };
 
+  const handleApplySync = async () => {
+    setIsApplyingSync(true);
+    try {
+      const result = await syncRooms.mutateAsync({ data: { dryRun: false } });
+      const parts: string[] = [];
+      if (result.added > 0) parts.push(`${result.added} added`);
+      if (result.updated > 0) parts.push(`${result.updated} updated`);
+      if (result.deactivated > 0) parts.push(`${result.deactivated} deactivated`);
+      toast.success(
+        parts.length > 0 ? `Sync complete: ${parts.join(", ")}.` : "Sync complete — no changes were needed.",
+        { description: `${result.tenantTotal} room${result.tenantTotal !== 1 ? "s" : ""} discovered in your tenant.` },
+      );
+      setSyncPlan(null);
+      invalidate();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to apply sync";
+      toast.error(message, { duration: 10000 });
+    } finally {
+      setIsApplyingSync(false);
+    }
+  };
+
   const m365Connected = m365Status?.status === "connected";
+  const isLoadingPreview = syncRooms.isPending && !isApplyingSync && !syncPlan;
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: getListAdminRoomsQueryKey() });
@@ -1139,13 +1160,13 @@ function RoomsManager() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setImportConfirmOpen(true)}
-              disabled={!m365Connected || importRooms.isPending}
+              onClick={handleStartSync}
+              disabled={!m365Connected || syncRooms.isPending}
               className="gap-2"
-              title={m365Connected ? "Auto-discover room mailboxes from your Microsoft 365 tenant" : "Microsoft 365 is not connected"}
+              title={m365Connected ? "Reconcile this room directory with your Microsoft 365 tenant" : "Microsoft 365 is not connected"}
             >
-              {importRooms.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              Import from M365
+              {isLoadingPreview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              Sync from M365
             </Button>
             <Button onClick={openAdd} className="gap-2"><Plus className="h-4 w-4" /> Add Space</Button>
           </div>
@@ -1269,22 +1290,110 @@ function RoomsManager() {
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={importConfirmOpen} onOpenChange={setImportConfirmOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Import rooms from Microsoft 365?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will fetch every room mailbox registered in your Microsoft 365 tenant and create a local entry for each one that doesn't already exist. Existing rooms (matched by mailbox address) will be left untouched. Newly imported rooms will be active with a 15-minute buffer and the default setup options — you can edit them afterwards.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleImportFromM365}>
-              Import Rooms
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Dialog open={!!syncPlan} onOpenChange={open => { if (!open && !isApplyingSync) setSyncPlan(null); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Review Microsoft 365 sync</DialogTitle>
+            <DialogDescription>
+              Discovered {syncPlan?.tenantTotal ?? 0} room{syncPlan?.tenantTotal === 1 ? "" : "s"} in your tenant. Review the changes below before applying. Local-only fields (buffer, setup configurations, building, floor) are preserved.
+            </DialogDescription>
+          </DialogHeader>
+
+          {syncPlan && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-md border p-3 bg-green-50 dark:bg-green-900/10">
+                  <div className="text-2xl font-bold text-green-700 dark:text-green-400">{syncPlan.added}</div>
+                  <div className="text-xs uppercase tracking-wider text-muted-foreground mt-1">To add</div>
+                </div>
+                <div className="rounded-md border p-3 bg-blue-50 dark:bg-blue-900/10">
+                  <div className="text-2xl font-bold text-blue-700 dark:text-blue-400">{syncPlan.updated}</div>
+                  <div className="text-xs uppercase tracking-wider text-muted-foreground mt-1">To update</div>
+                </div>
+                <div className="rounded-md border p-3 bg-amber-50 dark:bg-amber-900/10">
+                  <div className="text-2xl font-bold text-amber-700 dark:text-amber-400">{syncPlan.deactivated}</div>
+                  <div className="text-xs uppercase tracking-wider text-muted-foreground mt-1">To deactivate</div>
+                </div>
+              </div>
+
+              <div className="max-h-[360px] overflow-y-auto space-y-4 pr-1">
+                {syncPlan.addedRooms.length > 0 && (
+                  <div>
+                    <div className="text-sm font-medium mb-2 flex items-center gap-2">
+                      <Plus className="h-4 w-4 text-green-600" /> New rooms ({syncPlan.addedRooms.length})
+                    </div>
+                    <ul className="text-sm space-y-1 border rounded-md divide-y">
+                      {syncPlan.addedRooms.map(r => (
+                        <li key={r.mailboxAddress} className="px-3 py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-medium truncate">{r.displayName}</div>
+                            <div className="text-xs text-muted-foreground truncate">{r.mailboxAddress}</div>
+                          </div>
+                          <Badge variant="outline" className="text-xs whitespace-nowrap">cap {r.capacity}</Badge>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {syncPlan.updatedRooms.length > 0 && (
+                  <div>
+                    <div className="text-sm font-medium mb-2 flex items-center gap-2">
+                      <Pencil className="h-4 w-4 text-blue-600" /> Updates ({syncPlan.updatedRooms.length})
+                    </div>
+                    <ul className="text-sm space-y-1 border rounded-md divide-y">
+                      {syncPlan.updatedRooms.map(u => (
+                        <li key={u.id} className="px-3 py-2">
+                          <div className="font-medium truncate">{u.displayNameAfter}</div>
+                          <div className="text-xs text-muted-foreground truncate">{u.mailboxAddress}</div>
+                          <div className="text-xs mt-1 space-y-0.5">
+                            {u.displayNameBefore !== u.displayNameAfter && (
+                              <div>Name: <span className="line-through text-muted-foreground">{u.displayNameBefore}</span> → <span className="font-medium">{u.displayNameAfter}</span></div>
+                            )}
+                            {u.capacityBefore !== u.capacityAfter && (
+                              <div>Capacity: <span className="line-through text-muted-foreground">{u.capacityBefore}</span> → <span className="font-medium">{u.capacityAfter}</span></div>
+                            )}
+                            {u.reactivated && (
+                              <div className="text-green-700 dark:text-green-400">Will be reactivated.</div>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {syncPlan.deactivatedRooms.length > 0 && (
+                  <div>
+                    <div className="text-sm font-medium mb-2 flex items-center gap-2 text-amber-700 dark:text-amber-400">
+                      <AlertTriangle className="h-4 w-4" /> Will be deactivated ({syncPlan.deactivatedRooms.length})
+                    </div>
+                    <div className="text-xs text-muted-foreground mb-2">
+                      These rooms are no longer in your Microsoft 365 tenant directory. They will be marked inactive (hidden from users) but kept in the database so historical bookings remain intact.
+                    </div>
+                    <ul className="text-sm space-y-1 border border-amber-200 dark:border-amber-900/40 rounded-md divide-y divide-amber-200 dark:divide-amber-900/40">
+                      {syncPlan.deactivatedRooms.map(r => (
+                        <li key={r.id} className="px-3 py-2">
+                          <div className="font-medium truncate">{r.displayName}</div>
+                          <div className="text-xs text-muted-foreground truncate">{r.mailboxAddress}</div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSyncPlan(null)} disabled={isApplyingSync}>Cancel</Button>
+            <Button onClick={handleApplySync} disabled={isApplyingSync}>
+              {isApplyingSync && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              Apply changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <AlertDialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
         <AlertDialogContent>

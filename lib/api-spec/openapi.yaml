@@ -483,21 +483,44 @@ paths:
               schema:
                 $ref: "#/components/schemas/Room"
 
-  /admin/rooms/import-from-m365:
+  /admin/rooms/sync-from-m365:
     post:
-      operationId: importRoomsFromM365
+      operationId: syncRoomsFromM365
       tags: [admin]
-      summary: Auto-discover and import room mailboxes from Microsoft 365
-      description: Calls the Microsoft Graph Places API to list all room mailboxes in the tenant, then creates a local room for each one that doesn't already exist (matched by mailbox address). Existing rooms are left untouched.
+      summary: Reconcile local rooms against the Microsoft 365 tenant directory
+      description: |
+        Lists every room mailbox in the configured Microsoft 365 tenant via the
+        Graph Places API and computes a reconciliation plan against local rooms
+        (matched case-insensitively by mailbox address):
+
+        - **added** — tenant rooms with no matching local entry are created.
+        - **updated** — local rooms whose `displayName` or `capacity` differs
+          from the tenant value are refreshed. Local-only fields
+          (`bufferMinutes`, `setupOptions`, `floor`, `building`, `description`)
+          are preserved. A room previously deactivated by sync is also
+          reactivated here.
+        - **deactivated** — local rooms no longer present in the tenant are
+          marked `active=false`. Rooms are never deleted, so historical
+          bookings remain intact.
+
+        Pass `{ "dryRun": true }` in the body to compute the plan **without
+        applying any changes** — used by the admin UI to preview deactivations
+        before the admin confirms.
       security:
         - BearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SyncRoomsFromM365Input"
       responses:
         "200":
-          description: Import result
+          description: Reconciliation plan (dryRun) or applied result
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ImportRoomsFromM365Result"
+                $ref: "#/components/schemas/SyncRoomsFromM365Result"
         "502":
           description: Microsoft Graph request failed
         "503":
@@ -1006,24 +1029,84 @@ components:
           items:
             type: string
 
-    ImportRoomsFromM365Result:
+    SyncRoomsFromM365Input:
       type: object
-      required: [imported, skipped, total, rooms]
       properties:
-        imported:
+        dryRun:
+          type: boolean
+          default: false
+          description: When true, compute and return the plan without applying any changes.
+
+    SyncRoomAddedRecord:
+      type: object
+      required: [displayName, mailboxAddress, capacity]
+      properties:
+        displayName:
+          type: string
+        mailboxAddress:
+          type: string
+        capacity:
           type: integer
-          description: Number of new rooms created in this run
-        skipped:
+
+    SyncRoomUpdatedRecord:
+      type: object
+      required: [id, mailboxAddress, displayNameBefore, displayNameAfter, capacityBefore, capacityAfter, reactivated]
+      properties:
+        id:
           type: integer
-          description: Number of rooms that already existed and were left untouched
-        total:
+        mailboxAddress:
+          type: string
+        displayNameBefore:
+          type: string
+        displayNameAfter:
+          type: string
+        capacityBefore:
           type: integer
-          description: Total number of room mailboxes discovered in the tenant
-        rooms:
+        capacityAfter:
+          type: integer
+        reactivated:
+          type: boolean
+          description: True when this update is also reactivating a previously deactivated room.
+
+    SyncRoomDeactivatedRecord:
+      type: object
+      required: [id, displayName, mailboxAddress]
+      properties:
+        id:
+          type: integer
+        displayName:
+          type: string
+        mailboxAddress:
+          type: string
+
+    SyncRoomsFromM365Result:
+      type: object
+      required: [dryRun, tenantTotal, added, updated, deactivated, addedRooms, updatedRooms, deactivatedRooms]
+      properties:
+        dryRun:
+          type: boolean
+          description: True when the response represents a plan that was not applied.
+        tenantTotal:
+          type: integer
+          description: Total number of room mailboxes discovered in the tenant.
+        added:
+          type: integer
+        updated:
+          type: integer
+        deactivated:
+          type: integer
+        addedRooms:
           type: array
-          description: Newly imported rooms
           items:
-            $ref: "#/components/schemas/Room"
+            $ref: "#/components/schemas/SyncRoomAddedRecord"
+        updatedRooms:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncRoomUpdatedRecord"
+        deactivatedRooms:
+          type: array
+          items:
+            $ref: "#/components/schemas/SyncRoomDeactivatedRecord"
 
     TimeSlot:
       type: object
