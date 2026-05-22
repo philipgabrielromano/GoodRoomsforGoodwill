@@ -14,6 +14,7 @@ import {
   getListAdminGraphFailuresQueryKey,
   useListBookingAuditLogs,
   useCancelAdminSeries,
+  useCancelBooking,
   useUpdateBooking,
   useUpdateBookingSeries,
   useGetBranding,
@@ -242,11 +243,13 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
   const { data: bookings, isLoading } = useListAdminBookings();
   const { data: rooms } = useListAdminRooms();
   const cancelSeries = useCancelAdminSeries();
+  const cancelBooking = useCancelBooking();
   const updateBooking = useUpdateBooking();
   const updateSeries = useUpdateBookingSeries();
   const adminSetupCatalog = useSetupOptionsCatalog();
 
   const [cancelTarget, setCancelTarget] = useState<{ groupId: string; title: string; count: number } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminBooking | null>(null);
   const [auditTarget, setAuditTarget] = useState<AdminBooking | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "cancelled">("confirmed");
   const [editingBooking, setEditingBooking] = useState<AdminBooking | null>(null);
@@ -264,6 +267,19 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: getListAdminBookingsQueryKey() });
     qc.invalidateQueries({ queryKey: getGetAdminDashboardQueryKey() });
+  };
+
+  const handleDeleteBooking = async () => {
+    if (!deleteTarget) return;
+    try {
+      await cancelBooking.mutateAsync({ id: deleteTarget.id });
+      toast.success(`Deleted booking "${deleteTarget.title}"`);
+      invalidate();
+      setDeleteTarget(null);
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string }; message?: string };
+      toast.error(e.data?.error ?? e.message ?? "Failed to delete booking");
+    }
   };
 
   const handleCancelSeries = async () => {
@@ -485,6 +501,14 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="text-destructive gap-1 whitespace-nowrap"
+                            onClick={() => setDeleteTarget(booking)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> Delete
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             className="gap-1 whitespace-nowrap"
                             onClick={() => setAuditTarget(booking)}
                           >
@@ -627,6 +651,34 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
         booking={auditTarget}
         onClose={() => setAuditTarget(null)}
       />
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this booking?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will permanently remove "{deleteTarget?.title}" in {deleteTarget?.roomName} on{" "}
+              {deleteTarget ? new Date(deleteTarget.startAt).toLocaleString() : ""} from the system and from the room's Microsoft 365 calendar (if synced).
+              The booker will be notified. This cannot be undone.
+              {deleteTarget?.recurringGroupId && (
+                <span className="block mt-2 text-amber-700 dark:text-amber-400">
+                  This is part of a recurring series — only this single occurrence will be deleted. Use "Cancel Series" to remove all future occurrences.
+                </span>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep Booking</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => { e.preventDefault(); handleDeleteBooking(); }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={cancelBooking.isPending}
+            >
+              {cancelBooking.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete Booking"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!cancelTarget} onOpenChange={open => !open && setCancelTarget(null)}>
         <AlertDialogContent>
