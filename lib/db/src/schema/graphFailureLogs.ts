@@ -12,6 +12,11 @@ export type GraphRetryPayload =
         body?: string;
         startDateTime?: string;
         endDateTime?: string;
+        attendees?: Array<{
+          organizerName: string;
+          organizerEmail: string;
+          extras: Array<{ email: string; displayName?: string | null; type: "required" | "optional" }>;
+        }>;
       };
     }
   | {
@@ -28,6 +33,7 @@ export type GraphRetryPayload =
       organizerName: string;
       organizerEmail: string;
       body: string;
+      extraAttendees?: Array<{ email: string; displayName?: string | null; type: "required" | "optional" }>;
     };
 
 export const graphFailureLogsTable = pgTable(

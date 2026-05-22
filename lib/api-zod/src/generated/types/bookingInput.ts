@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { AttendeeInput } from './attendeeInput';
 import type { BookingRecurrence } from './bookingRecurrence';
 
 export interface BookingInput {
@@ -23,4 +24,6 @@ export interface BookingInput {
   recurrence?: BookingRecurrence | null;
   /** Optional list of extra room IDs to book for the same time slot. */
   additionalRoomIds?: number[];
+  /** Optional list of people to invite to the meeting. They will receive an Outlook calendar invite via Microsoft 365. */
+  attendees?: AttendeeInput[];
 }

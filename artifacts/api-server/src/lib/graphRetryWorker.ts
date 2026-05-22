@@ -126,6 +126,7 @@ async function executeRetry(payload: GraphRetryPayload): Promise<{ ok: true; eve
         payload.organizerName,
         payload.organizerEmail,
         payload.body,
+        payload.extraAttendees ?? [],
       );
       if (!eventId) return { ok: false, error: "createRoomEvent returned null" };
       return { ok: true, eventId };

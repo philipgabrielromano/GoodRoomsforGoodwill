@@ -230,6 +230,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/RoomStats"
 
+  # ─── Directory ───────────────────────────────────────────────────────────────
+
+  /directory/search:
+    get:
+      operationId: searchDirectory
+      tags: [directory]
+      summary: Search the Microsoft 365 directory for people in the organization
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 2
+          description: Free-text query — matches against displayName, mail, and userPrincipalName.
+      responses:
+        "200":
+          description: Matching people (up to 10)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/DirectoryPerson"
+        "503":
+          description: Directory not configured or Microsoft 365 unreachable
+
   # ─── Bookings ────────────────────────────────────────────────────────────────
 
   /bookings:
@@ -1472,6 +1501,45 @@ components:
           items:
             type: integer
           description: Optional list of extra room IDs to book for the same time slot.
+        attendees:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendeeInput"
+          description: Optional list of people to invite to the meeting. They will receive an Outlook calendar invite via Microsoft 365.
+
+    AttendeeInput:
+      type: object
+      required: [email, type]
+      properties:
+        email:
+          type: string
+          format: email
+        displayName:
+          type: ["string", "null"]
+        type:
+          type: string
+          enum: [required, optional]
+
+    Attendee:
+      type: object
+      required: [email, type]
+      properties:
+        email:
+          type: string
+        displayName:
+          type: ["string", "null"]
+        type:
+          type: string
+          enum: [required, optional]
+
+    DirectoryPerson:
+      type: object
+      required: [displayName, email]
+      properties:
+        displayName:
+          type: string
+        email:
+          type: string
 
     Booking:
       type: object
@@ -1509,6 +1577,10 @@ components:
         recurringGroupId:
           type: ["string", "null"]
           description: Non-null when this booking belongs to a recurring series or multi-room event group.
+        attendees:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attendee"
         createdAt:
           type: string
           format: date-time
@@ -1620,6 +1692,11 @@ components:
           type: string
         notes:
           type: ["string", "null"]
+        attendees:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttendeeInput"
+          description: Replace the booking's attendee list. Pass an empty array to clear all attendees.
         roomId:
           type: integer
           description: |

@@ -32,13 +32,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { Booking } from "@workspace/api-client-react";
+import type { Booking, AttendeeInput } from "@workspace/api-client-react";
+import { AttendeePicker, AttendeeList } from "@/components/AttendeePicker";
 
 type EditForm = {
   title: string;
   seatsNeeded: number;
   setupConfig: string;
   notes: string;
+  attendees: AttendeeInput[];
 };
 
 type EndConditionMode = "none" | "extend" | "endDate";
@@ -63,7 +65,7 @@ export default function Bookings() {
   const updateSeriesMutation = useUpdateBookingSeries();
 
   const [editingBooking, setEditingBooking] = useState<Booking | null>(null);
-  const [editForm, setEditForm] = useState<EditForm>({ title: "", seatsNeeded: 1, setupConfig: "boardroom", notes: "" });
+  const [editForm, setEditForm] = useState<EditForm>({ title: "", seatsNeeded: 1, setupConfig: "boardroom", notes: "", attendees: [] });
   const [editSeries, setEditSeries] = useState(false);
   const [showSeriesChoice, setShowSeriesChoice] = useState(false);
   const [pendingEditBooking, setPendingEditBooking] = useState<Booking | null>(null);
@@ -120,6 +122,11 @@ export default function Bookings() {
       seatsNeeded: booking.seatsNeeded,
       setupConfig: booking.setupConfig,
       notes: booking.notes ?? "",
+      attendees: (booking.attendees ?? []).map((a) => ({
+        email: a.email,
+        displayName: a.displayName ?? undefined,
+        type: a.type,
+      })),
     });
     setEndConditionMode("none");
     setExtendCount(1);
@@ -157,6 +164,7 @@ export default function Bookings() {
       seatsNeeded: number;
       setupConfig: string;
       notes: string | null;
+      attendees?: AttendeeInput[];
       extendOccurrences?: number;
       newEndDate?: string;
       recurrence?: { type: RecurrenceType; daysOfWeek?: number[] };
@@ -165,6 +173,7 @@ export default function Bookings() {
       seatsNeeded: editForm.seatsNeeded,
       setupConfig: editForm.setupConfig,
       notes: editForm.notes || null,
+      attendees: editForm.attendees,
     };
     if (editSeries) {
       if (endConditionMode === "extend") {
@@ -283,6 +292,11 @@ export default function Bookings() {
                     <div className="pl-6 pt-1 text-xs">
                       Setup: <span className="capitalize">{booking.setupConfig.replace("-", " ")}</span> • {booking.seatsNeeded} seats
                     </div>
+                    {booking.attendees && booking.attendees.length > 0 && (
+                      <div className="pl-6 pt-1">
+                        <AttendeeList attendees={booking.attendees} compact />
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex justify-end gap-2 pt-2 border-t border-border/50">
@@ -482,6 +496,13 @@ export default function Bookings() {
                 rows={3}
               />
             </div>
+
+            <AttendeePicker
+              value={editForm.attendees}
+              onChange={(next) => setEditForm(f => ({ ...f, attendees: next }))}
+              organizerEmail={editingBooking?.bookedByEmail ?? user?.email}
+              id="edit-attendees"
+            />
 
             {editSeries && (
               <div className="space-y-2 pt-2 border-t">

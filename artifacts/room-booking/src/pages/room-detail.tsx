@@ -14,6 +14,8 @@ import {
   getGetRoomStatsQueryKey,
   getListRoomsQueryKey,
 } from "@workspace/api-client-react";
+import type { AttendeeInput } from "@workspace/api-client-react";
+import { AttendeePicker } from "@/components/AttendeePicker";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,6 +75,9 @@ export default function RoomDetail() {
 
   // Multi-room state
   const [additionalRoomIds, setAdditionalRoomIds] = useState<number[]>([]);
+
+  // Attendees state
+  const [attendees, setAttendees] = useState<AttendeeInput[]>([]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -162,15 +167,16 @@ export default function RoomDetail() {
           endAt: endTime,
           notes: notes || undefined,
           recurrence: enableRecurrence
-            ? {
+            ? ({
                 type: recurrenceType,
                 endDate: recurrenceEndMode === "date" ? recurrenceEndDate : undefined,
                 occurrenceCount: recurrenceEndMode === "count" ? parseInt(recurrenceCount, 10) : undefined,
                 daysOfWeek: recurrenceType === "custom" ? customDays : undefined,
                 skipDates: skipList.length > 0 ? skipList : undefined,
-              }
+              } as never)
             : undefined,
           additionalRoomIds: additionalRoomIds.length > 0 ? additionalRoomIds : undefined,
+          attendees: attendees.length > 0 ? attendees : undefined,
         }
       });
 
@@ -596,6 +602,12 @@ export default function RoomDetail() {
                     className="resize-none h-20"
                   />
                 </div>
+
+                <AttendeePicker
+                  value={attendees}
+                  onChange={setAttendees}
+                  organizerEmail={user?.email}
+                />
 
                 {/* Recurrence */}
                 <div className="border rounded-md p-3 space-y-3 bg-muted/20">

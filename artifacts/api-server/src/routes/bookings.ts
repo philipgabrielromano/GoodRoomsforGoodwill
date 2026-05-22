@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, type BookingAuditChange, type StoredRecurrenceRule, type GraphRetryPayload } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, bookingAttendeesTable, type BookingAuditChange, type StoredRecurrenceRule, type GraphRetryPayload } from "@workspace/db";
 import { scheduleInitialRetry } from "../lib/graphRetryWorker";
 import {
   CreateBookingBody,
@@ -15,13 +15,16 @@ import {
   ListBookingAuditLogsResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth";
-import { createRoomEvent, deleteRoomEvent, updateRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents } from "../lib/graph";
+import { createRoomEvent, deleteRoomEvent, updateRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents, type ExtraAttendee } from "../lib/graph";
 
 const router = Router();
+
+type AttendeeOut = { email: string; displayName: string | null; type: "required" | "optional" };
 
 function formatBooking(
   b: typeof bookingsTable.$inferSelect,
   roomName: string,
+  attendees: AttendeeOut[] = [],
 ): object {
   return {
     id: b.id,
@@ -38,8 +41,52 @@ function formatBooking(
     bookedByEmail: b.bookedByEmail,
     m365EventId: b.m365EventId ?? null,
     recurringGroupId: b.recurringGroupId ?? null,
+    attendees,
     createdAt: b.createdAt.toISOString(),
   };
+}
+
+async function loadAttendeesMap(
+  bookingIds: number[],
+): Promise<Map<number, AttendeeOut[]>> {
+  const map = new Map<number, AttendeeOut[]>();
+  if (bookingIds.length === 0) return map;
+  const rows = await db
+    .select()
+    .from(bookingAttendeesTable)
+    .where(inArray(bookingAttendeesTable.bookingId, bookingIds));
+  for (const r of rows) {
+    const list = map.get(r.bookingId) ?? [];
+    list.push({
+      email: r.email,
+      displayName: r.displayName ?? null,
+      type: (r.type === "optional" ? "optional" : "required"),
+    });
+    map.set(r.bookingId, list);
+  }
+  return map;
+}
+
+function normalizeAttendees(
+  input: Array<{ email: string; displayName?: string | null; type: "required" | "optional" }> | undefined,
+  organizerEmail: string,
+): Array<{ email: string; displayName: string | null; type: "required" | "optional" }> {
+  if (!input || input.length === 0) return [];
+  const seen = new Set<string>([organizerEmail.toLowerCase()]);
+  const out: Array<{ email: string; displayName: string | null; type: "required" | "optional" }> = [];
+  for (const a of input) {
+    const email = (a.email ?? "").trim();
+    if (!email) continue;
+    const key = email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      email,
+      displayName: a.displayName?.trim() || null,
+      type: a.type === "optional" ? "optional" : "required",
+    });
+  }
+  return out;
 }
 
 async function recordBookingAudit(
@@ -384,8 +431,9 @@ router.get("/bookings", requireAuth, async (req, res): Promise<void> => {
     : [];
 
   const roomMap = new Map(rooms.map(r => [r.id, r.displayName]));
+  const attendeesMap = await loadAttendeesMap(userBookings.map(b => b.id));
 
-  const result = userBookings.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room"));
+  const result = userBookings.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room", attendeesMap.get(b.id) ?? []));
   res.json(ListBookingsResponse.parse(result));
 });
 
@@ -410,7 +458,8 @@ router.get("/bookings/upcoming", requireAuth, async (req, res): Promise<void> =>
     : [];
 
   const roomMap = new Map(rooms.map(r => [r.id, r.displayName]));
-  const result = upcoming.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room"));
+  const attendeesMap = await loadAttendeesMap(upcoming.map(b => b.id));
+  const result = upcoming.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room", attendeesMap.get(b.id) ?? []));
   res.json(ListUpcomingBookingsResponse.parse(result));
 });
 
@@ -424,6 +473,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
   }
 
   const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, notes, recurrence, additionalRoomIds } = parsed.data;
+  const attendees = normalizeAttendees(parsed.data.attendees, user.email);
 
   const start = new Date(startAt);
   const end = new Date(endAt);
@@ -624,6 +674,19 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
 
   const createdBookings = await db.insert(bookingsTable).values(insertValues).returning();
 
+  // Persist attendees for every newly-created booking (one row per booking × attendee).
+  if (attendees.length > 0 && createdBookings.length > 0) {
+    const attendeeRows = createdBookings.flatMap((b) =>
+      attendees.map((a) => ({
+        bookingId: b.id,
+        email: a.email,
+        displayName: a.displayName,
+        type: a.type,
+      })),
+    );
+    await db.insert(bookingAttendeesTable).values(attendeeRows);
+  }
+
   // Phase 3: attempt Microsoft 365 event creation for each new booking. On
   // success, persist the event ID. On failure, queue a create retry with the
   // bookingId so the worker can write back m365EventId when it eventually
@@ -643,6 +706,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
             user.name,
             user.email,
             eventBody,
+            attendees,
           );
           if (eventId) {
             await db
@@ -665,6 +729,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
                 organizerName: user.name,
                 organizerEmail: user.email,
                 body: eventBody,
+                extraAttendees: attendees,
               },
             );
           }
@@ -684,6 +749,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
               organizerName: user.name,
               organizerEmail: user.email,
               body: eventBody,
+              extraAttendees: attendees,
             },
           );
         }
@@ -701,7 +767,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
 
   const firstBooking = createdBookings[0];
   const firstRoom = roomMap.get(firstBooking.roomId);
-  const result = formatBooking(firstBooking, firstRoom?.displayName ?? "Unknown Room");
+  const result = formatBooking(firstBooking, firstRoom?.displayName ?? "Unknown Room", attendees);
 
   req.log.info(
     { bookingId: firstBooking.id, roomIds: uniqueRoomIds, occurrences: occurrences.length, recurringGroupId },
@@ -946,6 +1012,15 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   if (newEndAt) updates.endAt = newEndAt;
   if (roomChanged) updates.roomId = effectiveRoomId;
 
+  // Resolve effective attendees once, up-front. The same list is used by both
+  // the room-change Graph create AND the (later) attendees-replacement Graph
+  // PATCH, so we ensure they agree.
+  const attendeesChanged = body.data.attendees !== undefined;
+  const effectiveAttendees: AttendeeOut[] = attendeesChanged
+    ? normalizeAttendees(body.data.attendees, booking.bookedByEmail)
+    : ((await loadAttendeesMap([booking.id])).get(booking.id) ?? []);
+  const existingAttendeesForMove = effectiveAttendees;
+
   // When the room changes and Graph is configured, move the calendar event:
   // create a fresh event on the NEW room's mailbox, then delete the old one.
   // Both Graph operations happen BEFORE the DB write so failures roll back
@@ -981,6 +1056,7 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
         booking.bookedByName,
         booking.bookedByEmail,
         eventBody,
+        existingAttendeesForMove,
       );
     } catch (err) {
       newEventId = null;
@@ -1003,6 +1079,7 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
           organizerName: booking.bookedByName,
           organizerEmail: booking.bookedByEmail,
           body: eventBody,
+          extraAttendees: existingAttendeesForMove,
         },
       );
     }
@@ -1049,18 +1126,40 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, updated.roomId)).limit(1);
   const roomName = room?.displayName ?? "Unknown Room";
 
-  // Sync Microsoft 365 calendar event when title, notes, or time changed.
+  // Replace attendees in DB when provided.
+  const newAttendees: AttendeeOut[] = effectiveAttendees;
+  if (attendeesChanged) {
+    await db.delete(bookingAttendeesTable).where(eq(bookingAttendeesTable.bookingId, booking.id));
+    if (newAttendees.length > 0) {
+      await db.insert(bookingAttendeesTable).values(
+        newAttendees.map((a) => ({
+          bookingId: booking.id,
+          email: a.email,
+          displayName: a.displayName,
+          type: a.type,
+        })),
+      );
+    }
+  }
+
+  // Sync Microsoft 365 calendar event when title, notes, time, or attendees changed.
   // Note: when the room changes, the existing event remains on the old room's calendar,
   // so we skip the time/title sync in that case to avoid PATCHing the wrong mailbox.
   const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;
-  const shouldSyncGraph = (titleOrNotesChanged || timeChanged) && !roomChanged;
+  const shouldSyncGraph = (titleOrNotesChanged || timeChanged || attendeesChanged) && !roomChanged;
   if (shouldSyncGraph && updated.m365EventId && room && isGraphConfigured()) {
     const eventBody =
       `Booked via Room Booking system.\nSetup: ${updated.setupConfig}\nSeats needed: ${updated.seatsNeeded}` +
       `${updated.notes ? `\nNotes: ${updated.notes}` : ""}` +
       `\n\nBooker: ${updated.bookedByName} <${updated.bookedByEmail}>`;
 
-    const graphUpdates: { subject?: string; body?: string; startDateTime?: string; endDateTime?: string } = {};
+    const graphUpdates: {
+      subject?: string;
+      body?: string;
+      startDateTime?: string;
+      endDateTime?: string;
+      attendees?: Array<{ organizerName: string; organizerEmail: string; extras: ExtraAttendee[] }>;
+    } = {};
     if (titleOrNotesChanged) {
       graphUpdates.subject = updated.title;
       graphUpdates.body = eventBody;
@@ -1068,6 +1167,13 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     if (timeChanged) {
       graphUpdates.startDateTime = updated.startAt.toISOString();
       graphUpdates.endDateTime = updated.endAt.toISOString();
+    }
+    if (attendeesChanged) {
+      graphUpdates.attendees = [{
+        organizerName: updated.bookedByName,
+        organizerEmail: updated.bookedByEmail,
+        extras: newAttendees,
+      }];
     }
 
     const ok = await updateRoomEvent(room.mailboxAddress, updated.m365EventId, graphUpdates);
@@ -1112,7 +1218,7 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   }
 
   req.log.info({ bookingId: booking.id, userId: user.id }, "Booking updated");
-  res.json(GetBookingResponse.parse(formatBooking(updated, roomName)));
+  res.json(GetBookingResponse.parse(formatBooking(updated, roomName, newAttendees)));
 });
 
 // PATCH /bookings/:id/series — Edit all future occurrences of a recurring series
@@ -1177,6 +1283,29 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
 
   const seriesIds = seriesBookings.map(b => b.id);
   const adminEditingOthers = user.isAdmin && booking.bookedByEmail !== user.email;
+
+  // Resolve attendees once for the whole series so extension/cadence creates AND
+  // the Graph PATCH on existing future events all use the same list.
+  const seriesAttendeesChanged = body.data.attendees !== undefined;
+  const seriesEffectiveAttendees: AttendeeOut[] = seriesAttendeesChanged
+    ? normalizeAttendees(body.data.attendees, booking.bookedByEmail)
+    : ((await loadAttendeesMap([booking.id])).get(booking.id) ?? []);
+
+  if (seriesAttendeesChanged && seriesIds.length > 0) {
+    // Replace attendee rows for every future booking in the series.
+    await db.delete(bookingAttendeesTable).where(inArray(bookingAttendeesTable.bookingId, seriesIds));
+    if (seriesEffectiveAttendees.length > 0) {
+      const rows = seriesIds.flatMap((bid) =>
+        seriesEffectiveAttendees.map((a) => ({
+          bookingId: bid,
+          email: a.email,
+          displayName: a.displayName,
+          type: a.type,
+        })),
+      );
+      await db.insert(bookingAttendeesTable).values(rows);
+    }
+  }
 
   if (Object.keys(updates).length > 0) {
     await db.update(bookingsTable).set(updates).where(inArray(bookingsTable.id, seriesIds));
@@ -1443,6 +1572,22 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
       if (insertValues.length > 0) {
         const inserted = await db.insert(bookingsTable).values(insertValues).returning();
 
+        // Persist attendees for the newly added series occurrences so DB stays
+        // consistent with the Graph events we create below.
+        if (seriesEffectiveAttendees.length > 0) {
+          const attendeeRows = inserted.flatMap((nb) =>
+            seriesEffectiveAttendees.map((a) => ({
+              bookingId: nb.id,
+              email: a.email,
+              displayName: a.displayName,
+              type: a.type,
+            })),
+          );
+          if (attendeeRows.length > 0) {
+            await db.insert(bookingAttendeesTable).values(attendeeRows);
+          }
+        }
+
         if (graphEnabled) {
           for (let i = 0; i < plannedFlat.length; i++) {
             const occ = plannedFlat[i];
@@ -1466,6 +1611,7 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
                 booking.bookedByName,
                 booking.bookedByEmail,
                 eventBody,
+                seriesEffectiveAttendees,
               );
             } catch (err) {
               eventId = null;
@@ -1494,6 +1640,7 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
                   organizerName: booking.bookedByName,
                   organizerEmail: booking.bookedByEmail,
                   body: eventBody,
+                  extraAttendees: seriesEffectiveAttendees,
                 },
               );
             }
@@ -1746,6 +1893,21 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
       }));
       const inserted = await db.insert(bookingsTable).values(insertValues).returning();
 
+      // Persist attendees on the newly added cadence-change occurrences too.
+      if (seriesEffectiveAttendees.length > 0) {
+        const attendeeRows = inserted.flatMap((nb) =>
+          seriesEffectiveAttendees.map((a) => ({
+            bookingId: nb.id,
+            email: a.email,
+            displayName: a.displayName,
+            type: a.type,
+          })),
+        );
+        if (attendeeRows.length > 0) {
+          await db.insert(bookingAttendeesTable).values(attendeeRows);
+        }
+      }
+
       const graphEnabled = isGraphConfigured();
       for (let i = 0; i < toAddAll.length; i++) {
         const occ = toAddAll[i];
@@ -1774,6 +1936,7 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
             newBooking.bookedByName,
             newBooking.bookedByEmail,
             eventBody,
+            seriesEffectiveAttendees,
           );
         } catch (err) {
           eventId = null;
@@ -1800,6 +1963,7 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
               organizerName: newBooking.bookedByName,
               organizerEmail: newBooking.bookedByEmail,
               body: eventBody,
+              extraAttendees: seriesEffectiveAttendees,
             },
           );
         }
@@ -1902,9 +2066,15 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
     );
   }
 
-  // Refresh series rooms (set may have changed after extension/shortening)
+  // Refresh series rooms (set may have changed after extension/shortening).
+  // Scope to future + confirmed only so Graph sync below never touches past
+  // events — past attendee/title state must remain immutable.
   const updatedSeries = await db.select().from(bookingsTable).where(
-    eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+    and(
+      eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+      eq(bookingsTable.status, "confirmed"),
+      gte(bookingsTable.startAt, now),
+    ),
   );
   const seriesRoomIds = [...new Set(updatedSeries.map(b => b.roomId))];
   const seriesRooms = seriesRoomIds.length > 0
@@ -1913,12 +2083,13 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   const seriesRoomMap = new Map(seriesRooms.map(r => [r.id, r]));
   void extensionWarning;
 
-  // Sync Microsoft 365 calendar events for each future occurrence when title or notes changed
+  // Sync Microsoft 365 calendar events for each future occurrence when title, notes, or attendees changed
   const titleOrNotesChanged = body.data.title !== undefined || "notes" in body.data;
-  if (titleOrNotesChanged && isGraphConfigured()) {
+  if ((titleOrNotesChanged || seriesAttendeesChanged) && isGraphConfigured()) {
     const changedFields: string[] = [];
     if (body.data.title !== undefined) changedFields.push("title");
     if ("notes" in body.data) changedFields.push("notes");
+    if (seriesAttendeesChanged) changedFields.push("attendees");
     let graphFailureCount = 0;
     for (const b of updatedSeries) {
       if (!b.m365EventId) continue;
@@ -1930,7 +2101,22 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         `${b.notes ? `\nNotes: ${b.notes}` : ""}` +
         `\n\nBooker: ${b.bookedByName} <${b.bookedByEmail}>`;
 
-      const graphUpdates = { subject: b.title, body: eventBody };
+      const graphUpdates: {
+        subject?: string;
+        body?: string;
+        attendees?: Array<{ organizerName: string; organizerEmail: string; extras: ExtraAttendee[] }>;
+      } = {};
+      if (titleOrNotesChanged) {
+        graphUpdates.subject = b.title;
+        graphUpdates.body = eventBody;
+      }
+      if (seriesAttendeesChanged) {
+        graphUpdates.attendees = [{
+          organizerName: b.bookedByName,
+          organizerEmail: b.bookedByEmail,
+          extras: seriesEffectiveAttendees,
+        }];
+      }
       const ok = await updateRoomEvent(r.mailboxAddress, b.m365EventId, graphUpdates);
       if (!ok) {
         graphFailureCount++;
@@ -1960,12 +2146,13 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   const [updatedBooking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, booking.id)).limit(1);
   const room = seriesRoomMap.get(booking.roomId);
   const roomName = room?.displayName ?? "Unknown Room";
+  const seriesAttendees = (await loadAttendeesMap([updatedBooking.id])).get(updatedBooking.id) ?? [];
 
   req.log.info(
     { recurringGroupId: booking.recurringGroupId, updatedCount: seriesIds.length, userId: user.id },
     "Recurring series updated",
   );
-  res.json(GetBookingResponse.parse(formatBooking(updatedBooking, roomName)));
+  res.json(GetBookingResponse.parse(formatBooking(updatedBooking, roomName, seriesAttendees)));
 });
 
 // GET /bookings/:id — Get a specific booking
@@ -1991,8 +2178,9 @@ router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
 
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
   const roomName = room?.displayName ?? "Unknown Room";
+  const attendeesMap = await loadAttendeesMap([booking.id]);
 
-  res.json(GetBookingResponse.parse(formatBooking(booking, roomName)));
+  res.json(GetBookingResponse.parse(formatBooking(booking, roomName, attendeesMap.get(booking.id) ?? [])));
 });
 
 // GET /bookings/:id/audit-logs — Admin-only audit history for a booking

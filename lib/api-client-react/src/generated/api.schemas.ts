@@ -253,6 +253,21 @@ export interface BookingRecurrence {
   skipDates?: string[];
 }
 
+export type AttendeeInputType = typeof AttendeeInputType[keyof typeof AttendeeInputType];
+
+
+export const AttendeeInputType = {
+  required: 'required',
+  optional: 'optional',
+} as const;
+
+export interface AttendeeInput {
+  email: string;
+  /** @nullable */
+  displayName?: string | null;
+  type: AttendeeInputType;
+}
+
 export interface BookingInput {
   roomId: number;
   startAt: string;
@@ -269,6 +284,28 @@ export interface BookingInput {
   recurrence?: BookingRecurrence | null;
   /** Optional list of extra room IDs to book for the same time slot. */
   additionalRoomIds?: number[];
+  /** Optional list of people to invite to the meeting. They will receive an Outlook calendar invite via Microsoft 365. */
+  attendees?: AttendeeInput[];
+}
+
+export type AttendeeType = typeof AttendeeType[keyof typeof AttendeeType];
+
+
+export const AttendeeType = {
+  required: 'required',
+  optional: 'optional',
+} as const;
+
+export interface Attendee {
+  email: string;
+  /** @nullable */
+  displayName?: string | null;
+  type: AttendeeType;
+}
+
+export interface DirectoryPerson {
+  displayName: string;
+  email: string;
 }
 
 export type BookingStatus = typeof BookingStatus[keyof typeof BookingStatus];
@@ -300,6 +337,7 @@ export interface Booking {
      * @nullable
      */
   recurringGroupId?: string | null;
+  attendees?: Attendee[];
   createdAt: string;
 }
 
@@ -404,6 +442,8 @@ export interface BookingUpdate {
   setupConfig?: string;
   /** @nullable */
   notes?: string | null;
+  /** Replace the booking's attendee list. Pass an empty array to clear all attendees. */
+  attendees?: AttendeeInput[];
   /** Reassign the booking to a different room. Only valid on PATCH /bookings/{id} (not series).
   Conflicts against the target room are checked before saving.
    */
@@ -620,6 +660,14 @@ roomId: number;
  * ISO date string (YYYY-MM-DD)
  */
 date: string;
+};
+
+export type SearchDirectoryParams = {
+/**
+ * Free-text query — matches against displayName, mail, and userPrincipalName.
+ * @minLength 2
+ */
+q: string;
 };
 
 export type ListAdminGraphFailuresParams = {

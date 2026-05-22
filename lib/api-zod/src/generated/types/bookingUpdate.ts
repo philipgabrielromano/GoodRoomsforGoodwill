@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { AttendeeInput } from './attendeeInput';
 import type { BookingUpdateRecurrence } from './bookingUpdateRecurrence';
 
 /**
@@ -18,6 +19,8 @@ export interface BookingUpdate {
   setupConfig?: string;
   /** @nullable */
   notes?: string | null;
+  /** Replace the booking's attendee list. Pass an empty array to clear all attendees. */
+  attendees?: AttendeeInput[];
   /** Reassign the booking to a different room. Only valid on PATCH /bookings/{id} (not series).
   Conflicts against the target room are checked before saving.
    */

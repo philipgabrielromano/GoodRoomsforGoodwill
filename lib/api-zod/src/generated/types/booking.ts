@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { Attendee } from './attendee';
 import type { BookingStatus } from './bookingStatus';
 
 export interface Booking {
@@ -28,5 +29,6 @@ export interface Booking {
      * @nullable
      */
   recurringGroupId?: string | null;
+  attendees?: Attendee[];
   createdAt: Date;
 }

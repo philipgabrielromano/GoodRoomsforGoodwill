@@ -33,6 +33,7 @@ import type {
   Branding,
   BrandingUpdate,
   CurrentUser,
+  DirectoryPerson,
   GetRoomAvailabilityParams,
   GlobalSettings,
   GlobalSettingsUpdate,
@@ -50,6 +51,7 @@ import type {
   RoomInput,
   RoomStats,
   RoomUpdate,
+  SearchDirectoryParams,
   SearchRoomsParams,
   SetupConfig,
   SetupConfigInUseError,
@@ -827,6 +829,90 @@ export function useGetRoomStats<TData = Awaited<ReturnType<typeof getRoomStats>>
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetRoomStatsQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getSearchDirectoryUrl = (params: SearchDirectoryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/directory/search?${stringifiedParams}` : `/api/directory/search`
+}
+
+/**
+ * @summary Search the Microsoft 365 directory for people in the organization
+ */
+export const searchDirectory = async (params: SearchDirectoryParams, options?: RequestInit): Promise<DirectoryPerson[]> => {
+
+  return customFetch<DirectoryPerson[]>(getSearchDirectoryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getSearchDirectoryQueryKey = (params?: SearchDirectoryParams,) => {
+    return [
+    `/api/directory/search`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getSearchDirectoryQueryOptions = <TData = Awaited<ReturnType<typeof searchDirectory>>, TError = ErrorType<void>>(params: SearchDirectoryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchDirectory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getSearchDirectoryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof searchDirectory>>> = ({ signal }) => searchDirectory(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof searchDirectory>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type SearchDirectoryQueryResult = NonNullable<Awaited<ReturnType<typeof searchDirectory>>>
+export type SearchDirectoryQueryError = ErrorType<void>
+
+
+/**
+ * @summary Search the Microsoft 365 directory for people in the organization
+ */
+
+export function useSearchDirectory<TData = Awaited<ReturnType<typeof searchDirectory>>, TError = ErrorType<void>>(
+ params: SearchDirectoryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchDirectory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getSearchDirectoryQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

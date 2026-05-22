@@ -199,6 +199,12 @@ export async function getRoomCalendarEvents(
  * Create a calendar event directly on the room's mailbox calendar.
  * Returns the created event ID, or null on failure.
  */
+export interface ExtraAttendee {
+  email: string;
+  displayName?: string | null;
+  type: "required" | "optional";
+}
+
 export async function createRoomEvent(
   mailboxAddress: string,
   subject: string,
@@ -207,10 +213,30 @@ export async function createRoomEvent(
   organizerName: string,
   organizerEmail: string,
   body: string,
+  extraAttendees: ExtraAttendee[] = [],
 ): Promise<string | null> {
   if (!isConfigured()) {
     logger.warn("M365 not configured — skipping event creation");
     return null;
+  }
+
+  // De-dupe attendees by email (case-insensitive), keeping the organizer first.
+  const seen = new Set<string>([organizerEmail.toLowerCase()]);
+  const attendees: Array<{
+    emailAddress: { name?: string; address: string };
+    type: "required" | "optional";
+  }> = [
+    { emailAddress: { name: organizerName, address: organizerEmail }, type: "required" },
+  ];
+  for (const a of extraAttendees) {
+    if (!a.email) continue;
+    const key = a.email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    attendees.push({
+      emailAddress: { name: a.displayName ?? undefined, address: a.email },
+      type: a.type,
+    });
   }
 
   try {
@@ -227,12 +253,7 @@ export async function createRoomEvent(
         },
         showAs: "busy",
         isReminderOn: false,
-        attendees: [
-          {
-            emailAddress: { name: organizerName, address: organizerEmail },
-            type: "required",
-          },
-        ],
+        attendees,
       },
     );
     return event.id;
@@ -240,6 +261,73 @@ export async function createRoomEvent(
     logger.error({ err, mailboxAddress }, "Failed to create room calendar event");
     return null;
   }
+}
+
+export interface DirectoryPerson {
+  id?: string;
+  displayName: string;
+  email: string;
+}
+
+interface GraphUser {
+  id: string;
+  displayName?: string | null;
+  mail?: string | null;
+  userPrincipalName?: string | null;
+}
+
+interface GraphUsersResponse {
+  value: GraphUser[];
+}
+
+/**
+ * Search M365 directory for users by name or email. Requires Graph application
+ * permission `User.Read.All` (admin consent). Returns up to `top` matches.
+ */
+export async function searchDirectoryPeople(
+  query: string,
+  top = 10,
+): Promise<DirectoryPerson[]> {
+  if (!isConfigured()) return [];
+  const q = query.trim();
+  if (q.length < 2) return [];
+
+  // Use $search (requires ConsistencyLevel=eventual). Escape quotes in user input.
+  const safe = q.replace(/"/g, "");
+  const searchExpr = `"displayName:${safe}" OR "mail:${safe}" OR "userPrincipalName:${safe}"`;
+  const params = new URLSearchParams({
+    $search: searchExpr,
+    $select: "id,displayName,mail,userPrincipalName",
+    $top: String(top),
+    $orderby: "displayName",
+  });
+
+  const token = await getToken();
+  const url = `https://graph.microsoft.com/v1.0/users?${params}`;
+  const response = await fetch(url, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      ConsistencyLevel: "eventual",
+    },
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Graph directory search failed: ${response.status} ${text}`);
+  }
+  const body = (await response.json()) as GraphUsersResponse;
+  const out: DirectoryPerson[] = [];
+  for (const u of body.value ?? []) {
+    const email = u.mail ?? u.userPrincipalName ?? "";
+    if (!email) continue;
+    out.push({
+      id: u.id,
+      displayName: u.displayName ?? email,
+      email,
+    });
+  }
+  return out;
 }
 
 /**
@@ -250,7 +338,17 @@ export async function createRoomEvent(
 export async function updateRoomEvent(
   mailboxAddress: string,
   eventId: string,
-  updates: { subject?: string; body?: string; startDateTime?: string; endDateTime?: string },
+  updates: {
+    subject?: string;
+    body?: string;
+    startDateTime?: string;
+    endDateTime?: string;
+    attendees?: Array<{
+      organizerName: string;
+      organizerEmail: string;
+      extras: ExtraAttendee[];
+    }>;
+  },
 ): Promise<boolean> {
   if (!isConfigured()) {
     logger.warn("M365 not configured — skipping event update");
@@ -269,6 +367,27 @@ export async function updateRoomEvent(
   }
   if (updates.endDateTime !== undefined) {
     patchBody.end = { dateTime: updates.endDateTime, timeZone: "UTC" };
+  }
+  if (updates.attendees && updates.attendees.length > 0) {
+    const a = updates.attendees[0];
+    const seen = new Set<string>([a.organizerEmail.toLowerCase()]);
+    const list: Array<{
+      emailAddress: { name?: string; address: string };
+      type: "required" | "optional";
+    }> = [
+      { emailAddress: { name: a.organizerName, address: a.organizerEmail }, type: "required" },
+    ];
+    for (const ex of a.extras) {
+      if (!ex.email) continue;
+      const key = ex.email.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        emailAddress: { name: ex.displayName ?? undefined, address: ex.email },
+        type: ex.type,
+      });
+    }
+    patchBody.attendees = list;
   }
 
   if (Object.keys(patchBody).length === 0) return true;

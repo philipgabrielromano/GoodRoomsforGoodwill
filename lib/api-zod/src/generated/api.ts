@@ -188,6 +188,24 @@ export const GetRoomStatsResponse = zod.object({
 
 
 /**
+ * @summary Search the Microsoft 365 directory for people in the organization
+ */
+export const searchDirectoryQueryQMin = 2;
+
+
+
+export const SearchDirectoryQueryParams = zod.object({
+  "q": zod.coerce.string().min(searchDirectoryQueryQMin).describe('Free-text query — matches against displayName, mail, and userPrincipalName.')
+})
+
+export const SearchDirectoryResponseItem = zod.object({
+  "displayName": zod.string(),
+  "email": zod.string()
+})
+export const SearchDirectoryResponse = zod.array(SearchDirectoryResponseItem)
+
+
+/**
  * @summary List bookings for the current user
  */
 export const ListBookingsResponseItem = zod.object({
@@ -205,6 +223,11 @@ export const ListBookingsResponseItem = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional(),
   "createdAt": zod.coerce.date()
 })
 export const ListBookingsResponse = zod.array(ListBookingsResponseItem)
@@ -234,7 +257,12 @@ export const CreateBookingBody = zod.object({
   "daysOfWeek": zod.array(zod.number().min(createBookingBodyRecurrenceDaysOfWeekItemMin).max(createBookingBodyRecurrenceDaysOfWeekItemMax)).optional().describe('Required for custom recurrence. Days of week (0=Sun … 6=Sat) to repeat on.'),
   "skipDates": zod.array(zod.coerce.date()).optional().describe('Optional list of YYYY-MM-DD dates to exclude from the generated series (e.g. dates the client already knows have conflicts).')
 }).nullish().describe('Optional recurrence rule. Omit for a one-off booking.'),
-  "additionalRoomIds": zod.array(zod.number()).optional().describe('Optional list of extra room IDs to book for the same time slot.')
+  "additionalRoomIds": zod.array(zod.number()).optional().describe('Optional list of extra room IDs to book for the same time slot.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string().email(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional().describe('Optional list of people to invite to the meeting. They will receive an Outlook calendar invite via Microsoft 365.')
 })
 
 
@@ -256,6 +284,11 @@ export const ListUpcomingBookingsResponseItem = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional(),
   "createdAt": zod.coerce.date()
 })
 export const ListUpcomingBookingsResponse = zod.array(ListUpcomingBookingsResponseItem)
@@ -283,6 +316,11 @@ export const GetBookingResponse = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional(),
   "createdAt": zod.coerce.date()
 })
 
@@ -307,6 +345,11 @@ export const UpdateBookingBody = zod.object({
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
   "notes": zod.string().nullish(),
+  "attendees": zod.array(zod.object({
+  "email": zod.string().email(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional().describe('Replace the booking\'s attendee list. Pass an empty array to clear all attendees.'),
   "roomId": zod.number().optional().describe('Reassign the booking to a different room. Only valid on PATCH \/bookings\/{id} (not series).\nConflicts against the target room are checked before saving.\n'),
   "startAt": zod.coerce.date().optional().describe('New start time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nendAt must also be provided.\n'),
   "endAt": zod.coerce.date().optional().describe('New end time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nstartAt must also be provided.\n'),
@@ -333,6 +376,11 @@ export const UpdateBookingResponse = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional(),
   "createdAt": zod.coerce.date()
 })
 
@@ -365,6 +413,11 @@ export const UpdateBookingSeriesBody = zod.object({
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
   "notes": zod.string().nullish(),
+  "attendees": zod.array(zod.object({
+  "email": zod.string().email(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional().describe('Replace the booking\'s attendee list. Pass an empty array to clear all attendees.'),
   "roomId": zod.number().optional().describe('Reassign the booking to a different room. Only valid on PATCH \/bookings\/{id} (not series).\nConflicts against the target room are checked before saving.\n'),
   "startAt": zod.coerce.date().optional().describe('New start time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nendAt must also be provided.\n'),
   "endAt": zod.coerce.date().optional().describe('New end time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nstartAt must also be provided.\n'),
@@ -391,6 +444,11 @@ export const UpdateBookingSeriesResponse = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional(),
   "createdAt": zod.coerce.date()
 })
 

@@ -7,3 +7,4 @@ export * from "./settings";
 export * from "./setupConfigs";
 export * from "./graphFailureLogs";
 export * from "./bookingAuditLogs";
+export * from "./bookingAttendees";
