@@ -512,7 +512,7 @@ export default function RoomDetail() {
                                     : "hover:border-primary/50 hover:bg-primary/5 border-border bg-card"}
                             `}
                           >
-                            {formatET(slot.start, "HH:mm")}
+                            {formatET(slot.start, "h:mm a")}
                           </button>
                         );
                       })}
