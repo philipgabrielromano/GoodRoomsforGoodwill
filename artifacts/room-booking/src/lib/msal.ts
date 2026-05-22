@@ -1,7 +1,6 @@
 import {
   PublicClientApplication,
   type Configuration,
-  type SilentRequest,
   type PopupRequest,
 } from "@azure/msal-browser";
 
@@ -49,19 +48,17 @@ export async function signInWithMicrosoft(): Promise<string> {
 
   const loginResult = await instance.loginPopup(loginRequest);
 
-  const silentRequest: SilentRequest = {
+  if (loginResult.accessToken) {
+    return loginResult.accessToken;
+  }
+
+  // Fallback: explicitly request the access token via another popup if the
+  // login flow didn't include one. Silent acquisition is intentionally not
+  // used here because it relies on hidden iframes, which are blocked when
+  // the app itself is rendered inside an iframe (e.g. the Replit preview).
+  const interactive = await instance.acquireTokenPopup({
     scopes: ["https://graph.microsoft.com/User.Read"],
     account: loginResult.account,
-  };
-
-  try {
-    const silent = await instance.acquireTokenSilent(silentRequest);
-    return silent.accessToken;
-  } catch {
-    const interactive = await instance.acquireTokenPopup({
-      scopes: ["https://graph.microsoft.com/User.Read"],
-      account: loginResult.account,
-    });
-    return interactive.accessToken;
-  }
+  });
+  return interactive.accessToken;
 }
