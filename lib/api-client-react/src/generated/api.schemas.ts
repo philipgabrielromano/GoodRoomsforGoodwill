@@ -317,6 +317,33 @@ export interface AdminContactInput {
 }
 
 /**
+ * daily: every day, weekly: same day each week, custom: specific days of the week
+ */
+export type BookingUpdateRecurrenceType = typeof BookingUpdateRecurrenceType[keyof typeof BookingUpdateRecurrenceType];
+
+
+export const BookingUpdateRecurrenceType = {
+  daily: 'daily',
+  weekly: 'weekly',
+  custom: 'custom',
+} as const;
+
+/**
+ * Series-only. Replace the cadence of an existing recurring series. The handler diffs the
+new rule against the stored one: future occurrences whose weekday no longer matches the
+new rule are cancelled, and new occurrences are created for newly-included weekdays within
+the series end date. Microsoft 365 events are synced for both removals and additions.
+Only valid on PATCH /bookings/{id}/series.
+
+ */
+export type BookingUpdateRecurrence = {
+  /** daily: every day, weekly: same day each week, custom: specific days of the week */
+  type: BookingUpdateRecurrenceType;
+  /** Required when type is custom. Days of week (0=Sun … 6=Sat) to repeat on. */
+  daysOfWeek?: number[];
+};
+
+/**
  * Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.
  */
 export interface BookingUpdate {
@@ -353,6 +380,13 @@ export interface BookingUpdate {
   cadence. Only valid on PATCH /bookings/{id}/series. Cannot be combined with extendOccurrences.
    */
   newEndDate?: string;
+  /** Series-only. Replace the cadence of an existing recurring series. The handler diffs the
+  new rule against the stored one: future occurrences whose weekday no longer matches the
+  new rule are cancelled, and new occurrences are created for newly-included weekdays within
+  the series end date. Microsoft 365 events are synced for both removals and additions.
+  Only valid on PATCH /bookings/{id}/series.
+   */
+  recurrence?: BookingUpdateRecurrence;
 }
 
 export interface Branding {

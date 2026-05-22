@@ -676,9 +676,13 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  if (body.data.extendOccurrences !== undefined || body.data.newEndDate !== undefined) {
+  if (
+    body.data.extendOccurrences !== undefined ||
+    body.data.newEndDate !== undefined ||
+    body.data.recurrence !== undefined
+  ) {
     res.status(400).json({
-      error: "extendOccurrences and newEndDate are only valid on PATCH /bookings/:id/series.",
+      error: "extendOccurrences, newEndDate, and recurrence are only valid on PATCH /bookings/:id/series.",
     });
     return;
   }
@@ -1447,8 +1451,333 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
     }
   }
 
+  // ─── Recurrence-rule change (switch cadence / weekday set) ────────────────
+  // When the caller supplies a new recurrence rule, diff it against the
+  // currently-stored rule (or the implicit cadence inferred from existing
+  // occurrences for legacy series) and:
+  //   * cancel future occurrences whose weekday is no longer included
+  //   * create new occurrences for newly-included weekdays within the series
+  //     end boundary (storedRule.endDate, the just-applied newEndDate, or
+  //     the latest existing future occurrence if neither is known)
+  // Microsoft 365 events are kept in sync for both removals and additions.
+  const newRule = body.data.recurrence;
+  const cadenceRemovedOccurrences: Array<{ id: number; startAt: string; endAt: string; roomId: number }> = [];
+  const cadenceAddedOccurrences: Array<{ id: number; startAt: string; endAt: string; roomId: number }> = [];
+  let storedRuleBeforeRecurrenceChange: StoredRecurrenceRule | null = null;
+  if (newRule !== undefined) {
+    if (newRule.type === "custom" && (!newRule.daysOfWeek || newRule.daysOfWeek.length === 0)) {
+      res.status(400).json({ error: "Custom recurrence requires at least one day of week." });
+      return;
+    }
+
+    storedRuleBeforeRecurrenceChange = booking.recurrenceRule ?? null;
+
+    // Snapshot of bookings in the series after any extend/shorten work above.
+    const seriesAfterLengthChanges = await db.select().from(bookingsTable).where(
+      and(
+        eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+        eq(bookingsTable.status, "confirmed"),
+      ),
+    );
+    const futureSeries = seriesAfterLengthChanges.filter(b => b.startAt > now);
+
+    // Group future occurrences by room
+    const futureByRoom = new Map<number, typeof futureSeries>();
+    for (const b of futureSeries) {
+      const arr = futureByRoom.get(b.roomId) ?? [];
+      arr.push(b);
+      futureByRoom.set(b.roomId, arr);
+    }
+
+    // Determine the series end boundary.
+    let cadenceEndBoundary: Date | null = null;
+    if (newEndDate !== undefined) {
+      cadenceEndBoundary = new Date(newEndDate);
+      cadenceEndBoundary.setHours(23, 59, 59, 999);
+    } else if (storedRuleBeforeRecurrenceChange?.endDate) {
+      cadenceEndBoundary = new Date(storedRuleBeforeRecurrenceChange.endDate);
+      cadenceEndBoundary.setHours(23, 59, 59, 999);
+    } else if (futureSeries.length > 0) {
+      const maxMs = Math.max(...futureSeries.map(b => b.startAt.getTime()));
+      cadenceEndBoundary = new Date(maxMs);
+      cadenceEndBoundary.setHours(23, 59, 59, 999);
+    }
+
+    const cadenceRoomIds = [...futureByRoom.keys()];
+    const cadenceRooms = cadenceRoomIds.length > 0
+      ? await db.select().from(roomsTable).where(inArray(roomsTable.id, cadenceRoomIds))
+      : [];
+    const cadenceRoomMap = new Map(cadenceRooms.map(r => [r.id, r]));
+
+    const [cadenceSettingsRows] = await Promise.all([
+      db.select().from(settingsTable).limit(1),
+    ]);
+    const cadenceSettings = cadenceSettingsRows[0];
+    const cadenceMaxBookingDate = cadenceSettings?.bookingWindowDays
+      ? new Date(Date.now() + cadenceSettings.bookingWindowDays * 24 * 60 * 60 * 1000)
+      : null;
+
+    const dateKey = (d: Date): string => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
+
+    type CancelTarget = { booking: typeof bookingsTable.$inferSelect };
+    type AddTarget = { roomId: number; start: Date; end: Date };
+    const toCancelAll: CancelTarget[] = [];
+    const toAddAll: AddTarget[] = [];
+
+    for (const [roomId, roomBookings] of futureByRoom.entries()) {
+      const sorted = [...roomBookings].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+      if (sorted.length === 0) continue;
+
+      // Resolve the new weekday set, using this room's anchor day for the
+      // weekly case (which has no daysOfWeek field).
+      const anchorWeekday = sorted[0].startAt.getDay();
+      const newWeekdays = new Set<number>();
+      if (newRule.type === "daily") {
+        for (let d = 0; d < 7; d++) newWeekdays.add(d);
+      } else if (newRule.type === "weekly") {
+        newWeekdays.add(anchorWeekday);
+      } else {
+        for (const d of newRule.daysOfWeek ?? []) newWeekdays.add(d);
+      }
+
+      // Cancel future occurrences whose weekday is no longer in the rule.
+      const keep: typeof sorted = [];
+      for (const b of sorted) {
+        if (newWeekdays.has(b.startAt.getDay())) {
+          keep.push(b);
+        } else {
+          toCancelAll.push({ booking: b });
+        }
+      }
+
+      // Reference cadence for added occurrences: prefer a kept occurrence
+      // so the time-of-day matches surviving siblings exactly. Fall back to
+      // the original anchor (e.g. when switching weekly→custom and dropping
+      // the anchor day).
+      const ref = keep[0] ?? sorted[0];
+      const refPat = {
+        hours: ref.startAt.getHours(),
+        minutes: ref.startAt.getMinutes(),
+        durationMs: ref.endAt.getTime() - ref.startAt.getTime(),
+      };
+
+      // Add new occurrences on newly-included weekdays within the boundary.
+      if (cadenceEndBoundary) {
+        const keepDateKeys = new Set(keep.map(b => dateKey(b.startAt)));
+        // Walk from "today" (or the earliest future occurrence, whichever is
+        // earlier) so newly-included weekdays that fall *before* the next
+        // existing occurrence (e.g. weekly Fri → custom Mon/Wed/Fri on a
+        // Monday) still get scheduled.
+        const todayMidnight = new Date(now);
+        todayMidnight.setHours(0, 0, 0, 0);
+        const earliestFuture = new Date(sorted[0].startAt);
+        earliestFuture.setHours(0, 0, 0, 0);
+        const cursor =
+          todayMidnight.getTime() < earliestFuture.getTime()
+            ? todayMidnight
+            : earliestFuture;
+
+        const safetyCap = 104;
+        let added = 0;
+        while (cursor <= cadenceEndBoundary && (sorted.length + added) < safetyCap) {
+          if (newWeekdays.has(cursor.getDay()) && !keepDateKeys.has(dateKey(cursor))) {
+            const start = new Date(cursor);
+            start.setHours(refPat.hours, refPat.minutes, 0, 0);
+            if (start > now) {
+              const end = new Date(start.getTime() + refPat.durationMs);
+              if (!cadenceMaxBookingDate || start <= cadenceMaxBookingDate) {
+                toAddAll.push({ roomId, start, end });
+                added++;
+              }
+            }
+          }
+          cursor.setDate(cursor.getDate() + 1);
+        }
+      }
+    }
+
+    // Conflict check for newly-planned occurrences before mutating anything.
+    if (toAddAll.length > 0) {
+      const planRoomIds = [...new Set(toAddAll.map(a => a.roomId))];
+      const existingForCheck = await db.select().from(bookingsTable).where(
+        and(
+          inArray(bookingsTable.roomId, planRoomIds),
+          eq(bookingsTable.status, "confirmed"),
+        ),
+      );
+      const cancelIds = new Set(toCancelAll.map(c => c.booking.id));
+      for (const occ of toAddAll) {
+        const room = cadenceRoomMap.get(occ.roomId);
+        if (!room) continue;
+        const effectiveBufferMinutes =
+          room.bufferMinutes > 0 ? room.bufferMinutes : (cadenceSettings?.defaultBufferMinutes ?? 0);
+        const bufferMs = effectiveBufferMinutes * 60 * 1000;
+        for (const ex of existingForCheck) {
+          if (ex.roomId !== occ.roomId) continue;
+          if (cancelIds.has(ex.id)) continue;
+          const exEnd = new Date(ex.endAt.getTime() + bufferMs);
+          const newEndWithBuffer = new Date(occ.end.getTime() + bufferMs);
+          if (occ.start < exEnd && newEndWithBuffer > ex.startAt) {
+            res.status(409).json({
+              error: `Cannot apply new recurrence: occurrence on ${occ.start.toISOString().slice(0, 10)} conflicts with an existing booking for "${room.displayName}".`,
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    // Cancel mismatched occurrences (DB + Microsoft 365)
+    if (toCancelAll.length > 0) {
+      const cancelIds = toCancelAll.map(c => c.booking.id);
+      await db.delete(bookingsTable).where(inArray(bookingsTable.id, cancelIds));
+
+      for (const c of toCancelAll) {
+        cadenceRemovedOccurrences.push({
+          id: c.booking.id,
+          startAt: c.booking.startAt.toISOString(),
+          endAt: c.booking.endAt.toISOString(),
+          roomId: c.booking.roomId,
+        });
+        if (c.booking.m365EventId && isGraphConfigured()) {
+          const r = cadenceRoomMap.get(c.booking.roomId);
+          if (r) {
+            try {
+              await deleteRoomEvent(r.mailboxAddress, c.booking.m365EventId);
+            } catch (err) {
+              const errMsg = err instanceof Error ? err.message : String(err);
+              await logGraphFailureWithRetry(
+                "delete",
+                r.id,
+                c.booking.id,
+                `Failed to delete Microsoft 365 event while changing series cadence. Booking "${c.booking.title}" in "${r.displayName}" (event ${c.booking.m365EventId}). Error: ${errMsg}. Queued for automatic retry.`,
+                { type: "delete", mailboxAddress: r.mailboxAddress, eventId: c.booking.m365EventId },
+              );
+            }
+          }
+        }
+      }
+    }
+
+    // Insert newly-included occurrences (DB + Microsoft 365)
+    if (toAddAll.length > 0) {
+      const insertValues = toAddAll.map((occ) => ({
+        bookedByName: booking.bookedByName,
+        roomId: occ.roomId,
+        bookedByEmail: booking.bookedByEmail,
+        isTenantUser: booking.isTenantUser,
+        userId: booking.userId,
+        title: updates.title ?? booking.title,
+        startAt: occ.start,
+        endAt: occ.end,
+        seatsNeeded: updates.seatsNeeded ?? booking.seatsNeeded,
+        setupConfig: updates.setupConfig ?? booking.setupConfig,
+        notes: "notes" in updates ? (updates.notes ?? null) : booking.notes,
+        status: "confirmed" as const,
+        m365EventId: null as string | null,
+        recurringGroupId: booking.recurringGroupId,
+        recurrenceRule: booking.recurrenceRule,
+      }));
+      const inserted = await db.insert(bookingsTable).values(insertValues).returning();
+
+      const graphEnabled = isGraphConfigured();
+      for (let i = 0; i < toAddAll.length; i++) {
+        const occ = toAddAll[i];
+        const newBooking = inserted[i];
+        const room = cadenceRoomMap.get(occ.roomId);
+        if (!newBooking) continue;
+        cadenceAddedOccurrences.push({
+          id: newBooking.id,
+          startAt: newBooking.startAt.toISOString(),
+          endAt: newBooking.endAt.toISOString(),
+          roomId: newBooking.roomId,
+        });
+        if (!graphEnabled || !room) continue;
+        const eventBody =
+          `Booked via Room Booking system.\nSetup: ${newBooking.setupConfig}\nSeats needed: ${newBooking.seatsNeeded}` +
+          `${newBooking.notes ? `\nNotes: ${newBooking.notes}` : ""}` +
+          `\n\nBooker: ${newBooking.bookedByName} <${newBooking.bookedByEmail}>`;
+        let eventId: string | null = null;
+        let createErrorDetail = "";
+        try {
+          eventId = await createRoomEvent(
+            room.mailboxAddress,
+            newBooking.title,
+            occ.start.toISOString(),
+            occ.end.toISOString(),
+            newBooking.bookedByName,
+            newBooking.bookedByEmail,
+            eventBody,
+          );
+        } catch (err) {
+          eventId = null;
+          createErrorDetail = err instanceof Error ? err.message : String(err);
+        }
+        if (eventId) {
+          await db
+            .update(bookingsTable)
+            .set({ m365EventId: eventId })
+            .where(eq(bookingsTable.id, newBooking.id));
+        } else {
+          const suffix = createErrorDetail ? ` Error: ${createErrorDetail}.` : "";
+          await logGraphFailureWithRetry(
+            "create",
+            room.id,
+            newBooking.id,
+            `Failed to create Microsoft 365 event while changing series cadence "${newBooking.title}" in "${room.displayName}" on ${occ.start.toISOString()}.${suffix} Queued for automatic retry.`,
+            {
+              type: "create",
+              mailboxAddress: room.mailboxAddress,
+              subject: newBooking.title,
+              startDateTime: occ.start.toISOString(),
+              endDateTime: occ.end.toISOString(),
+              organizerName: newBooking.bookedByName,
+              organizerEmail: newBooking.bookedByEmail,
+              body: eventBody,
+            },
+          );
+        }
+      }
+    }
+
+    // Persist the new stored recurrence rule on every row of the series so
+    // future series edits use the updated cadence.
+    const updatedStoredRule: StoredRecurrenceRule = {
+      type: newRule.type,
+      ...(newRule.type === "custom" && newRule.daysOfWeek
+        ? { daysOfWeek: [...newRule.daysOfWeek].sort((a, b) => a - b) }
+        : {}),
+      ...(storedRuleBeforeRecurrenceChange?.endDate || newEndDate
+        ? {
+            endDate: newEndDate
+              ? new Date(newEndDate).toISOString()
+              : storedRuleBeforeRecurrenceChange!.endDate!,
+          }
+        : {}),
+      ...(storedRuleBeforeRecurrenceChange?.occurrenceCount
+        ? { occurrenceCount: storedRuleBeforeRecurrenceChange.occurrenceCount }
+        : {}),
+    };
+    await db
+      .update(bookingsTable)
+      .set({ recurrenceRule: updatedStoredRule })
+      .where(eq(bookingsTable.recurringGroupId, booking.recurringGroupId));
+  }
+
   // Audit trail: record series-length changes (shorten/extend) made by an admin against a series they don't own.
-  if (adminEditingOthers && (shortenedOccurrences.length > 0 || addedOccurrences.length > 0)) {
+  if (
+    adminEditingOthers &&
+    (shortenedOccurrences.length > 0 ||
+      addedOccurrences.length > 0 ||
+      cadenceRemovedOccurrences.length > 0 ||
+      cadenceAddedOccurrences.length > 0 ||
+      newRule !== undefined)
+  ) {
     const lengthChanges: BookingAuditChange[] = [];
     if (shortenedOccurrences.length > 0) {
       lengthChanges.push({
@@ -1476,6 +1805,30 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         field: "extendOccurrencesRequested",
         before: null,
         after: extendOccurrences,
+      });
+    }
+    if (newRule !== undefined) {
+      lengthChanges.push({
+        field: "recurrenceRule",
+        before: storedRuleBeforeRecurrenceChange as unknown as BookingAuditChange["before"],
+        after: {
+          type: newRule.type,
+          ...(newRule.daysOfWeek ? { daysOfWeek: newRule.daysOfWeek } : {}),
+        },
+      });
+    }
+    if (cadenceRemovedOccurrences.length > 0) {
+      lengthChanges.push({
+        field: "cadenceOccurrencesRemoved",
+        before: { count: cadenceRemovedOccurrences.length, occurrences: cadenceRemovedOccurrences },
+        after: null,
+      });
+    }
+    if (cadenceAddedOccurrences.length > 0) {
+      lengthChanges.push({
+        field: "cadenceOccurrencesAdded",
+        before: null,
+        after: { count: cadenceAddedOccurrences.length, occurrences: cadenceAddedOccurrences },
       });
     }
     await recordBookingAudit(

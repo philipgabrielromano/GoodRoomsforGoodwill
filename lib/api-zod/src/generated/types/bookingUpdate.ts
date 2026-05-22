@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { BookingUpdateRecurrence } from './bookingUpdateRecurrence';
 
 /**
  * Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.
@@ -43,4 +44,11 @@ export interface BookingUpdate {
   cadence. Only valid on PATCH /bookings/{id}/series. Cannot be combined with extendOccurrences.
    */
   newEndDate?: Date;
+  /** Series-only. Replace the cadence of an existing recurring series. The handler diffs the
+  new rule against the stored one: future occurrences whose weekday no longer matches the
+  new rule are cancelled, and new occurrences are created for newly-included weekdays within
+  the series end date. Microsoft 365 events are synced for both removals and additions.
+  Only valid on PATCH /bookings/{id}/series.
+   */
+  recurrence?: BookingUpdateRecurrence;
 }

@@ -21,6 +21,8 @@ export * from './bookingRecurrence';
 export * from './bookingRecurrenceType';
 export * from './bookingStatus';
 export * from './bookingUpdate';
+export * from './bookingUpdateRecurrence';
+export * from './bookingUpdateRecurrenceType';
 export * from './branding';
 export * from './brandingUpdate';
 export * from './currentUser';

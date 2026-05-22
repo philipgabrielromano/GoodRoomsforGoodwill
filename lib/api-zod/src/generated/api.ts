@@ -297,6 +297,9 @@ export const UpdateBookingParams = zod.object({
 
 
 
+export const updateBookingBodyRecurrenceDaysOfWeekItemMin = 0;
+export const updateBookingBodyRecurrenceDaysOfWeekItemMax = 6;
+
 
 
 export const UpdateBookingBody = zod.object({
@@ -308,7 +311,11 @@ export const UpdateBookingBody = zod.object({
   "startAt": zod.coerce.date().optional().describe('New start time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nendAt must also be provided.\n'),
   "endAt": zod.coerce.date().optional().describe('New end time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nstartAt must also be provided.\n'),
   "extendOccurrences": zod.number().min(1).optional().describe('Series-only. Add this many additional occurrences to the end of the recurring series,\ncontinuing the existing cadence (weekday(s) and time-of-day). Only valid on\nPATCH \/bookings\/{id}\/series. Cannot be combined with newEndDate.\n'),
-  "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n')
+  "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n'),
+  "recurrence": zod.object({
+  "type": zod.enum(['daily', 'weekly', 'custom']).describe('daily: every day, weekly: same day each week, custom: specific days of the week'),
+  "daysOfWeek": zod.array(zod.number().min(updateBookingBodyRecurrenceDaysOfWeekItemMin).max(updateBookingBodyRecurrenceDaysOfWeekItemMax)).optional().describe('Required when type is custom. Days of week (0=Sun … 6=Sat) to repeat on.')
+}).optional().describe('Series-only. Replace the cadence of an existing recurring series. The handler diffs the\nnew rule against the stored one: future occurrences whose weekday no longer matches the\nnew rule are cancelled, and new occurrences are created for newly-included weekdays within\nthe series end date. Microsoft 365 events are synced for both removals and additions.\nOnly valid on PATCH \/bookings\/{id}\/series.\n')
 }).describe('Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.')
 
 export const UpdateBookingResponse = zod.object({
@@ -348,6 +355,9 @@ export const UpdateBookingSeriesParams = zod.object({
 
 
 
+export const updateBookingSeriesBodyRecurrenceDaysOfWeekItemMin = 0;
+export const updateBookingSeriesBodyRecurrenceDaysOfWeekItemMax = 6;
+
 
 
 export const UpdateBookingSeriesBody = zod.object({
@@ -359,7 +369,11 @@ export const UpdateBookingSeriesBody = zod.object({
   "startAt": zod.coerce.date().optional().describe('New start time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nendAt must also be provided.\n'),
   "endAt": zod.coerce.date().optional().describe('New end time (ISO 8601). Only valid on PATCH \/bookings\/{id} (not series). If provided,\nstartAt must also be provided.\n'),
   "extendOccurrences": zod.number().min(1).optional().describe('Series-only. Add this many additional occurrences to the end of the recurring series,\ncontinuing the existing cadence (weekday(s) and time-of-day). Only valid on\nPATCH \/bookings\/{id}\/series. Cannot be combined with newEndDate.\n'),
-  "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n')
+  "newEndDate": zod.coerce.date().optional().describe('Series-only. New last date (inclusive, YYYY-MM-DD) for the recurring series. Future\noccurrences after this date are cancelled. If this date is later than the current last\noccurrence, additional occurrences are added up to this date, continuing the existing\ncadence. Only valid on PATCH \/bookings\/{id}\/series. Cannot be combined with extendOccurrences.\n'),
+  "recurrence": zod.object({
+  "type": zod.enum(['daily', 'weekly', 'custom']).describe('daily: every day, weekly: same day each week, custom: specific days of the week'),
+  "daysOfWeek": zod.array(zod.number().min(updateBookingSeriesBodyRecurrenceDaysOfWeekItemMin).max(updateBookingSeriesBodyRecurrenceDaysOfWeekItemMax)).optional().describe('Required when type is custom. Days of week (0=Sun … 6=Sat) to repeat on.')
+}).optional().describe('Series-only. Replace the cadence of an existing recurring series. The handler diffs the\nnew rule against the stored one: future occurrences whose weekday no longer matches the\nnew rule are cancelled, and new occurrences are created for newly-included weekdays within\nthe series end date. Microsoft 365 events are synced for both removals and additions.\nOnly valid on PATCH \/bookings\/{id}\/series.\n')
 }).describe('Fields that can be changed on an existing booking. All fields are optional; only provided fields are updated.')
 
 export const UpdateBookingSeriesResponse = zod.object({

@@ -42,6 +42,8 @@ type EditForm = {
 };
 
 type EndConditionMode = "none" | "extend" | "endDate";
+type RecurrenceType = "daily" | "weekly" | "custom";
+const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export default function Bookings() {
   const { user, isLoading: authLoading } = useAuth();
@@ -68,6 +70,9 @@ export default function Bookings() {
   const [endConditionMode, setEndConditionMode] = useState<EndConditionMode>("none");
   const [extendCount, setExtendCount] = useState<number>(1);
   const [newEndDate, setNewEndDate] = useState<string>("");
+  const [changeCadence, setChangeCadence] = useState(false);
+  const [cadenceType, setCadenceType] = useState<RecurrenceType>("weekly");
+  const [cadenceDays, setCadenceDays] = useState<number[]>([]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -118,14 +123,30 @@ export default function Bookings() {
     });
     setEndConditionMode("none");
     setExtendCount(1);
+    setChangeCadence(false);
     // Default end date input to the latest known occurrence date in the series
     if (series && booking.recurringGroupId && bookings) {
-      const latest = bookings
-        .filter(b => b.recurringGroupId === booking.recurringGroupId && b.status === "confirmed")
-        .reduce<string | null>((acc, b) => (!acc || b.startAt > acc ? b.startAt : acc), null);
+      const seriesOccs = bookings.filter(
+        b => b.recurringGroupId === booking.recurringGroupId && b.status === "confirmed",
+      );
+      const latest = seriesOccs.reduce<string | null>(
+        (acc, b) => (!acc || b.startAt > acc ? b.startAt : acc),
+        null,
+      );
       setNewEndDate(latest ? latest.slice(0, 10) : "");
+
+      // Seed cadence editor from the unique weekdays in the existing series.
+      const weekdays = new Set<number>();
+      for (const occ of seriesOccs) weekdays.add(new Date(occ.startAt).getDay());
+      const sortedDays = [...weekdays].sort((a, b) => a - b);
+      setCadenceDays(sortedDays);
+      if (sortedDays.length >= 6) setCadenceType("daily");
+      else if (sortedDays.length === 1) setCadenceType("weekly");
+      else setCadenceType("custom");
     } else {
       setNewEndDate("");
+      setCadenceDays([]);
+      setCadenceType("weekly");
     }
   };
 
@@ -138,6 +159,7 @@ export default function Bookings() {
       notes: string | null;
       extendOccurrences?: number;
       newEndDate?: string;
+      recurrence?: { type: RecurrenceType; daysOfWeek?: number[] };
     } = {
       title: editForm.title,
       seatsNeeded: editForm.seatsNeeded,
@@ -157,6 +179,16 @@ export default function Bookings() {
           return;
         }
         data.newEndDate = newEndDate;
+      }
+      if (changeCadence) {
+        if (cadenceType === "custom" && cadenceDays.length === 0) {
+          toast.error("Pick at least one weekday for the custom recurrence");
+          return;
+        }
+        data.recurrence = {
+          type: cadenceType,
+          ...(cadenceType === "custom" ? { daysOfWeek: [...cadenceDays].sort((a, b) => a - b) } : {}),
+        };
       }
     }
     try {
@@ -453,7 +485,62 @@ export default function Bookings() {
 
             {editSeries && (
               <div className="space-y-2 pt-2 border-t">
-                <Label>Change end of series</Label>
+                <Label>Change recurrence pattern</Label>
+                <p className="text-xs text-muted-foreground">
+                  Switch how often this series repeats. Future occurrences whose weekday is no longer
+                  included will be cancelled, and new occurrences will be added for any newly-included
+                  weekdays within the series end date.
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="edit-change-cadence"
+                    type="checkbox"
+                    checked={changeCadence}
+                    onChange={e => setChangeCadence(e.target.checked)}
+                  />
+                  <Label htmlFor="edit-change-cadence" className="cursor-pointer">
+                    Change the recurrence pattern
+                  </Label>
+                </div>
+                {changeCadence && (
+                  <div className="space-y-2 pl-6">
+                    <Select value={cadenceType} onValueChange={v => setCadenceType(v as RecurrenceType)}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="daily">Daily (every day)</SelectItem>
+                        <SelectItem value="weekly">Weekly (same weekday)</SelectItem>
+                        <SelectItem value="custom">Custom weekdays</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {cadenceType === "custom" && (
+                      <div className="flex flex-wrap gap-1">
+                        {WEEKDAY_LABELS.map((label, day) => {
+                          const active = cadenceDays.includes(day);
+                          return (
+                            <Button
+                              key={day}
+                              type="button"
+                              variant={active ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => {
+                                setCadenceDays(prev =>
+                                  prev.includes(day)
+                                    ? prev.filter(d => d !== day)
+                                    : [...prev, day],
+                                );
+                              }}
+                            >
+                              {label}
+                            </Button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+                <Label className="pt-2 block">Change end of series</Label>
                 <p className="text-xs text-muted-foreground">
                   Add more occurrences, or set a new last date. Future occurrences past the new date are cancelled; new ones are added following the same weekday and time pattern.
                 </p>
