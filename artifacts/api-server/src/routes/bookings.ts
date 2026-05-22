@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
 import { randomUUID } from "crypto";
-import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, type BookingAuditChange } from "@workspace/db";
 import {
   CreateBookingBody,
   GetBookingParams,
@@ -10,8 +10,10 @@ import {
   ListBookingsResponse,
   ListUpcomingBookingsResponse,
   GetBookingResponse,
+  ListBookingAuditLogsParams,
+  ListBookingAuditLogsResponse,
 } from "@workspace/api-zod";
-import { requireAuth, type AuthRequest } from "../middlewares/auth";
+import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth";
 import { createRoomEvent, deleteRoomEvent, updateRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents } from "../lib/graph";
 
 const router = Router();
@@ -37,6 +39,59 @@ function formatBooking(
     recurringGroupId: b.recurringGroupId ?? null,
     createdAt: b.createdAt.toISOString(),
   };
+}
+
+async function recordBookingAudit(
+  scope: "single" | "series",
+  bookingIds: number[],
+  recurringGroupId: string | null,
+  ownerEmail: string,
+  admin: { id: string; name: string; email: string },
+  changes: BookingAuditChange[],
+): Promise<void> {
+  if (bookingIds.length === 0 || changes.length === 0) return;
+  try {
+    await db.insert(bookingAuditLogsTable).values(
+      bookingIds.map((bookingId) => ({
+        bookingId,
+        recurringGroupId,
+        scope,
+        adminUserId: String(admin.id),
+        adminName: admin.name,
+        adminEmail: admin.email,
+        ownerEmail,
+        changes,
+      })),
+    );
+  } catch {
+    // Best-effort audit logging; never break the request path.
+  }
+}
+
+function diffBookingFields(
+  before: typeof bookingsTable.$inferSelect,
+  after: Partial<typeof bookingsTable.$inferInsert>,
+): BookingAuditChange[] {
+  const changes: BookingAuditChange[] = [];
+  const normalize = (v: unknown): unknown => (v instanceof Date ? v.toISOString() : v ?? null);
+  const trackedFields: Array<keyof typeof bookingsTable.$inferInsert> = [
+    "title",
+    "seatsNeeded",
+    "setupConfig",
+    "notes",
+    "roomId",
+    "startAt",
+    "endAt",
+  ];
+  for (const field of trackedFields) {
+    if (!(field in after)) continue;
+    const beforeVal = normalize((before as Record<string, unknown>)[field as string]);
+    const afterVal = normalize((after as Record<string, unknown>)[field as string]);
+    if (beforeVal !== afterVal) {
+      changes.push({ field: field as string, before: beforeVal, after: afterVal });
+    }
+  }
+  return changes;
 }
 
 async function logGraphFailure(
@@ -654,6 +709,21 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
 
   const [updated] = await db.update(bookingsTable).set(updates).where(eq(bookingsTable.id, booking.id)).returning();
 
+  // Audit trail: record when an admin edits a booking they don't own.
+  if (user.isAdmin && booking.bookedByEmail !== user.email) {
+    const changes = diffBookingFields(booking, updates);
+    if (changes.length > 0) {
+      await recordBookingAudit(
+        "single",
+        [booking.id],
+        booking.recurringGroupId,
+        booking.bookedByEmail,
+        { id: user.id, name: user.name, email: user.email },
+        changes,
+      );
+    }
+  }
+
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, updated.roomId)).limit(1);
   const roomName = room?.displayName ?? "Unknown Room";
 
@@ -748,8 +818,27 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   if ("notes" in body.data) updates.notes = body.data.notes ?? null;
 
   const seriesIds = seriesBookings.map(b => b.id);
+  const adminEditingOthers = user.isAdmin && booking.bookedByEmail !== user.email;
+
   if (Object.keys(updates).length > 0) {
     await db.update(bookingsTable).set(updates).where(inArray(bookingsTable.id, seriesIds));
+
+    // Audit trail: per-booking before/after so divergent occurrences are recorded accurately.
+    if (adminEditingOthers) {
+      for (const b of seriesBookings) {
+        const perBookingChanges = diffBookingFields(b, updates);
+        if (perBookingChanges.length > 0) {
+          await recordBookingAudit(
+            "series",
+            [b.id],
+            booking.recurringGroupId,
+            booking.bookedByEmail,
+            { id: user.id, name: user.name, email: user.email },
+            perBookingChanges,
+          );
+        }
+      }
+    }
   }
 
   // ─── End-condition change (extend / shorten the series) ────────────────────
@@ -760,6 +849,8 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   }
 
   let extensionWarning: string | null = null;
+  const shortenedOccurrences: Array<{ id: number; startAt: string; endAt: string; roomId: number }> = [];
+  const addedOccurrences: Array<{ id: number; startAt: string; endAt: string; roomId: number }> = [];
   if (extendOccurrences !== undefined || newEndDate !== undefined) {
     // Load ALL bookings in the series (past + future) to derive cadence
     const allSeriesBookings = await db.select().from(bookingsTable).where(
@@ -812,6 +903,14 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
           }
         }
 
+        for (const b of toCancel) {
+          shortenedOccurrences.push({
+            id: b.id,
+            startAt: b.startAt.toISOString(),
+            endAt: b.endAt.toISOString(),
+            roomId: b.roomId,
+          });
+        }
         await db.delete(bookingsTable).where(inArray(bookingsTable.id, toCancel.map(b => b.id)));
       }
     }
@@ -1012,9 +1111,58 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         recurringGroupId: booking.recurringGroupId,
       }));
       if (insertValues.length > 0) {
-        await db.insert(bookingsTable).values(insertValues);
+        const inserted = await db.insert(bookingsTable).values(insertValues).returning();
+        for (const b of inserted) {
+          addedOccurrences.push({
+            id: b.id,
+            startAt: b.startAt.toISOString(),
+            endAt: b.endAt.toISOString(),
+            roomId: b.roomId,
+          });
+        }
       }
     }
+  }
+
+  // Audit trail: record series-length changes (shorten/extend) made by an admin against a series they don't own.
+  if (adminEditingOthers && (shortenedOccurrences.length > 0 || addedOccurrences.length > 0)) {
+    const lengthChanges: BookingAuditChange[] = [];
+    if (shortenedOccurrences.length > 0) {
+      lengthChanges.push({
+        field: "occurrencesRemoved",
+        before: { count: shortenedOccurrences.length, occurrences: shortenedOccurrences },
+        after: null,
+      });
+    }
+    if (addedOccurrences.length > 0) {
+      lengthChanges.push({
+        field: "occurrencesAdded",
+        before: null,
+        after: { count: addedOccurrences.length, occurrences: addedOccurrences },
+      });
+    }
+    if (newEndDate !== undefined) {
+      lengthChanges.push({
+        field: "seriesEndDate",
+        before: null,
+        after: newEndDate,
+      });
+    }
+    if (extendOccurrences !== undefined) {
+      lengthChanges.push({
+        field: "extendOccurrencesRequested",
+        before: null,
+        after: extendOccurrences,
+      });
+    }
+    await recordBookingAudit(
+      "series",
+      [booking.id],
+      booking.recurringGroupId,
+      booking.bookedByEmail,
+      { id: user.id, name: user.name, email: user.email },
+      lengthChanges,
+    );
   }
 
   // Refresh series rooms (set may have changed after extension/shortening)
@@ -1100,6 +1248,44 @@ router.get("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   const roomName = room?.displayName ?? "Unknown Room";
 
   res.json(GetBookingResponse.parse(formatBooking(booking, roomName)));
+});
+
+// GET /bookings/:id/audit-logs — Admin-only audit history for a booking
+router.get("/bookings/:id/audit-logs", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  const params = ListBookingAuditLogsParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: params.error.message });
+    return;
+  }
+
+  const [booking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, params.data.id)).limit(1);
+  if (!booking) {
+    res.status(404).json({ error: "Booking not found" });
+    return;
+  }
+
+  // Return audit entries for this booking plus any others in the same recurring series
+  const whereExpr = booking.recurringGroupId
+    ? eq(bookingAuditLogsTable.recurringGroupId, booking.recurringGroupId)
+    : eq(bookingAuditLogsTable.bookingId, booking.id);
+
+  const logs = await db.select().from(bookingAuditLogsTable).where(whereExpr).orderBy(
+    desc(bookingAuditLogsTable.createdAt),
+  );
+
+  const result = logs.map((l) => ({
+    id: l.id,
+    bookingId: l.bookingId,
+    recurringGroupId: l.recurringGroupId ?? null,
+    scope: l.scope,
+    adminName: l.adminName,
+    adminEmail: l.adminEmail,
+    ownerEmail: l.ownerEmail,
+    changes: l.changes,
+    createdAt: l.createdAt.toISOString(),
+  }));
+
+  res.json(ListBookingAuditLogsResponse.parse(result));
 });
 
 // DELETE /bookings/:id — Cancel a single booking

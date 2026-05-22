@@ -9,6 +9,7 @@ import {
   useListAdminContacts,
   useListAdminBookings,
   useListAdminGraphFailures,
+  useListBookingAuditLogs,
   useCancelAdminSeries,
   useUpdateBooking,
   useUpdateBookingSeries,
@@ -48,7 +49,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History } from "lucide-react";
 import { toast } from "sonner";
 
 function M365StatusBadge() {
@@ -213,6 +214,7 @@ function BookingsManager() {
   const updateSeries = useUpdateBookingSeries();
 
   const [cancelTarget, setCancelTarget] = useState<{ groupId: string; title: string; count: number } | null>(null);
+  const [auditTarget, setAuditTarget] = useState<AdminBooking | null>(null);
   const [statusFilter, setStatusFilter] = useState<"all" | "confirmed" | "cancelled">("confirmed");
   const [editingBooking, setEditingBooking] = useState<AdminBooking | null>(null);
   const [editScope, setEditScope] = useState<"single" | "series">("single");
@@ -434,6 +436,14 @@ function BookingsManager() {
                               <Trash2 className="h-3.5 w-3.5" /> Cancel Series
                             </Button>
                           )}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="gap-1 whitespace-nowrap"
+                            onClick={() => setAuditTarget(booking)}
+                          >
+                            <History className="h-3.5 w-3.5" /> History
+                          </Button>
                         </div>
                       </td>
                     </tr>
@@ -564,6 +574,11 @@ function BookingsManager() {
         </DialogContent>
       </Dialog>
 
+      <BookingAuditDialog
+        booking={auditTarget}
+        onClose={() => setAuditTarget(null)}
+      />
+
       <AlertDialog open={!!cancelTarget} onOpenChange={open => !open && setCancelTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -584,6 +599,101 @@ function BookingsManager() {
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+const AUDIT_FIELD_LABELS: Record<string, string> = {
+  title: "Title",
+  seatsNeeded: "Seats",
+  setupConfig: "Setup",
+  notes: "Notes",
+  roomId: "Room",
+  startAt: "Start time",
+  endAt: "End time",
+};
+
+function formatAuditValue(field: string, value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (field === "startAt" || field === "endAt") {
+    const d = new Date(String(value));
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
+    }
+  }
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+function BookingAuditDialog({ booking, onClose }: { booking: AdminBooking | null; onClose: () => void }) {
+  const enabled = !!booking;
+  const { data: logs, isLoading } = useListBookingAuditLogs(booking?.id ?? 0);
+
+  return (
+    <Dialog open={enabled} onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <History className="h-5 w-5" /> Edit history
+          </DialogTitle>
+          <DialogDescription>
+            {booking
+              ? `Admin edits to "${booking.title}"${booking.recurringGroupId ? " (and other occurrences in the same series)" : ""}. Edits by the booking owner are not recorded.`
+              : ""}
+          </DialogDescription>
+        </DialogHeader>
+
+        {isLoading ? (
+          <div className="h-32 bg-muted animate-pulse rounded-md" />
+        ) : !logs || logs.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            No admin edits have been recorded for this booking.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {logs.map((entry) => (
+              <div key={entry.id} className="border rounded-md p-3 space-y-2 bg-muted/20">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="text-sm">
+                    <div className="font-medium">{entry.adminName}</div>
+                    <div className="text-xs text-muted-foreground">{entry.adminEmail}</div>
+                  </div>
+                  <div className="text-right text-xs text-muted-foreground">
+                    <div>{new Date(entry.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}</div>
+                    <div className="mt-0.5">{formatRelativeTime(typeof entry.createdAt === "string" ? entry.createdAt : new Date(entry.createdAt).toISOString())}</div>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant="outline" className="text-xs gap-1">
+                    {entry.scope === "series" ? <><Repeat className="h-3 w-3" /> Series edit</> : <><Pencil className="h-3 w-3" /> Single edit</>}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    Owner: <span className="font-mono">{entry.ownerEmail}</span>
+                  </span>
+                </div>
+                <div className="border-t pt-2 space-y-1.5">
+                  {entry.changes.length === 0 ? (
+                    <div className="text-xs text-muted-foreground">No field changes recorded.</div>
+                  ) : (
+                    entry.changes.map((c, i) => (
+                      <div key={i} className="text-xs">
+                        <span className="font-medium">{AUDIT_FIELD_LABELS[c.field] ?? c.field}:</span>
+                        <span className="ml-2 line-through text-muted-foreground">{formatAuditValue(c.field, c.before)}</span>
+                        <span className="mx-1.5 text-muted-foreground">→</span>
+                        <span className="font-medium">{formatAuditValue(c.field, c.after)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>Close</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

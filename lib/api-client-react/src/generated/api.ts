@@ -26,6 +26,7 @@ import type {
   AdminDashboard,
   AuthResponse,
   Booking,
+  BookingAuditLog,
   BookingInput,
   BookingUpdate,
   Branding,
@@ -2584,6 +2585,84 @@ export function useListAdminGraphFailures<TData = Awaited<ReturnType<typeof list
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getListAdminGraphFailuresQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListBookingAuditLogsUrl = (id: number,) => {
+
+
+
+
+  return `/api/bookings/${id}/audit-logs`
+}
+
+/**
+ * Returns the audit trail of admin edits made to this booking (or any booking in the same recurring series), most recent first.
+ * @summary List audit log entries for a booking (admin only)
+ */
+export const listBookingAuditLogs = async (id: number, options?: RequestInit): Promise<BookingAuditLog[]> => {
+
+  return customFetch<BookingAuditLog[]>(getListBookingAuditLogsUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListBookingAuditLogsQueryKey = (id: number,) => {
+    return [
+    `/api/bookings/${id}/audit-logs`
+    ] as const;
+    }
+
+
+export const getListBookingAuditLogsQueryOptions = <TData = Awaited<ReturnType<typeof listBookingAuditLogs>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listBookingAuditLogs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListBookingAuditLogsQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listBookingAuditLogs>>> = ({ signal }) => listBookingAuditLogs(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listBookingAuditLogs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListBookingAuditLogsQueryResult = NonNullable<Awaited<ReturnType<typeof listBookingAuditLogs>>>
+export type ListBookingAuditLogsQueryError = ErrorType<void>
+
+
+/**
+ * @summary List audit log entries for a booking (admin only)
+ */
+
+export function useListBookingAuditLogs<TData = Awaited<ReturnType<typeof listBookingAuditLogs>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listBookingAuditLogs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListBookingAuditLogsQueryOptions(id,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

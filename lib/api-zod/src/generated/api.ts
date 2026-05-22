@@ -636,6 +636,32 @@ export const ListAdminGraphFailuresResponse = zod.array(ListAdminGraphFailuresRe
 
 
 /**
+ * Returns the audit trail of admin edits made to this booking (or any booking in the same recurring series), most recent first.
+ * @summary List audit log entries for a booking (admin only)
+ */
+export const ListBookingAuditLogsParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const ListBookingAuditLogsResponseItem = zod.object({
+  "id": zod.number(),
+  "bookingId": zod.number(),
+  "recurringGroupId": zod.string().nullish(),
+  "scope": zod.enum(['single', 'series']).describe('Whether the edit applied to a single occurrence or to a recurring series'),
+  "adminName": zod.string(),
+  "adminEmail": zod.string(),
+  "ownerEmail": zod.string().describe('Email of the booking owner at the time of the edit'),
+  "changes": zod.array(zod.object({
+  "field": zod.string(),
+  "before": zod.unknown().optional(),
+  "after": zod.unknown().optional()
+})).describe('Field-level before\/after values for the edit'),
+  "createdAt": zod.coerce.date()
+})
+export const ListBookingAuditLogsResponse = zod.array(ListBookingAuditLogsResponseItem)
+
+
+/**
  * @summary List non-tenant registered users
  */
 export const ListAdminUsersResponseItem = zod.object({

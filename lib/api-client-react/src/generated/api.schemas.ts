@@ -357,6 +357,39 @@ export interface GraphFailureLog {
 }
 
 /**
+ * Whether the edit applied to a single occurrence or to a recurring series
+ */
+export type BookingAuditLogScope = typeof BookingAuditLogScope[keyof typeof BookingAuditLogScope];
+
+
+export const BookingAuditLogScope = {
+  single: 'single',
+  series: 'series',
+} as const;
+
+export type BookingAuditLogChangesItem = {
+  field: string;
+  before?: unknown;
+  after?: unknown;
+};
+
+export interface BookingAuditLog {
+  id: number;
+  bookingId: number;
+  /** @nullable */
+  recurringGroupId?: string | null;
+  /** Whether the edit applied to a single occurrence or to a recurring series */
+  scope: BookingAuditLogScope;
+  adminName: string;
+  adminEmail: string;
+  /** Email of the booking owner at the time of the edit */
+  ownerEmail: string;
+  /** Field-level before/after values for the edit */
+  changes: BookingAuditLogChangesItem[];
+  createdAt: string;
+}
+
+/**
  * connected = credentials set and Graph probe succeeded; not_configured = env vars missing; error = credentials set but probe failed
  */
 export type M365StatusStatus = typeof M365StatusStatus[keyof typeof M365StatusStatus];

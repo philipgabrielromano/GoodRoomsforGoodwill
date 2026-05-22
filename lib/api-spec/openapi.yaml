@@ -679,6 +679,34 @@ paths:
                 items:
                   $ref: "#/components/schemas/GraphFailureLog"
 
+  /bookings/{id}/audit-logs:
+    get:
+      operationId: listBookingAuditLogs
+      tags: [admin]
+      summary: List audit log entries for a booking (admin only)
+      description: Returns the audit trail of admin edits made to this booking (or any booking in the same recurring series), most recent first.
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Audit log entries (most recent first)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BookingAuditLog"
+        "403":
+          description: Forbidden (admin access required)
+        "404":
+          description: Booking not found
+
   /admin/users:
     get:
       operationId: listAdminUsers
@@ -1232,6 +1260,42 @@ components:
           type: ["integer", "null"]
         errorMessage:
           type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    BookingAuditLog:
+      type: object
+      required: [id, bookingId, scope, adminName, adminEmail, ownerEmail, changes, createdAt]
+      properties:
+        id:
+          type: integer
+        bookingId:
+          type: integer
+        recurringGroupId:
+          type: ["string", "null"]
+        scope:
+          type: string
+          enum: [single, series]
+          description: Whether the edit applied to a single occurrence or to a recurring series
+        adminName:
+          type: string
+        adminEmail:
+          type: string
+        ownerEmail:
+          type: string
+          description: Email of the booking owner at the time of the edit
+        changes:
+          type: array
+          description: Field-level before/after values for the edit
+          items:
+            type: object
+            required: [field]
+            properties:
+              field:
+                type: string
+              before: {}
+              after: {}
         createdAt:
           type: string
           format: date-time
