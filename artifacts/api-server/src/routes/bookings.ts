@@ -165,6 +165,61 @@ async function sendBookingNotifications(
   }
 }
 
+async function sendBookingRescheduledNotification(
+  before: typeof bookingsTable.$inferSelect,
+  after: typeof bookingsTable.$inferSelect,
+  beforeRoomName: string,
+  afterRoomName: string,
+  admin: { name: string; email: string },
+): Promise<void> {
+  const subject = `[Room Booking] Your booking was rescheduled — ${after.title}`;
+
+  const timeChanged =
+    before.startAt.getTime() !== after.startAt.getTime() ||
+    before.endAt.getTime() !== after.endAt.getTime();
+  const roomChanged = before.roomId !== after.roomId;
+
+  const lines: string[] = [
+    `Hi ${after.bookedByName},`,
+    "",
+    `An administrator (${admin.name} <${admin.email}>) has rescheduled your booking "${after.title}".`,
+    "",
+    "New details:",
+    `  Room: ${afterRoomName}`,
+    `  Start: ${after.startAt.toISOString()}`,
+    `  End: ${after.endAt.toISOString()}`,
+    "",
+    "What changed:",
+  ];
+  if (roomChanged) {
+    lines.push(`  Room: ${beforeRoomName} → ${afterRoomName}`);
+  }
+  if (timeChanged) {
+    lines.push(`  Start: ${before.startAt.toISOString()} → ${after.startAt.toISOString()}`);
+    lines.push(`  End: ${before.endAt.toISOString()} → ${after.endAt.toISOString()}`);
+  }
+  lines.push("");
+  lines.push("If you have questions, please reply to this email or contact the administrator.");
+  const content = lines.join("\n");
+
+  // Notify the booker.
+  await sendNotificationEmail(after.bookedByName, after.bookedByEmail, subject, content);
+
+  // Notify admin contacts (global + the rooms involved, deduped by email).
+  const roomIds = roomChanged ? [before.roomId, after.roomId] : [after.roomId];
+  const [globalContacts, roomContacts] = await Promise.all([
+    db.select().from(adminContactsTable).where(isNull(adminContactsTable.roomId)),
+    db.select().from(adminContactsTable).where(inArray(adminContactsTable.roomId, roomIds)),
+  ]);
+  const seen = new Set<string>([after.bookedByEmail.toLowerCase()]);
+  for (const contact of [...globalContacts, ...roomContacts]) {
+    const key = contact.email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    await sendNotificationEmail(contact.name, contact.email, subject, content);
+  }
+}
+
 function generateOccurrences(
   start: Date,
   end: Date,
@@ -833,6 +888,24 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
           `M365 Event ID: ${updated.m365EventId}`,
       ).catch(() => {});
     }
+  }
+
+  // Notify the booker when an admin reschedules their booking (time or room change).
+  // Cosmetic-only edits (title, notes, seats, setup) do not trigger this email.
+  const rescheduled = timeChanged || roomChanged;
+  if (rescheduled && user.isAdmin && booking.bookedByEmail !== user.email) {
+    let beforeRoomName = roomName;
+    if (roomChanged) {
+      const [oldRoom] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+      beforeRoomName = oldRoom?.displayName ?? "Unknown Room";
+    }
+    sendBookingRescheduledNotification(
+      booking,
+      updated,
+      beforeRoomName,
+      roomName,
+      { name: user.name, email: user.email },
+    ).catch(() => {});
   }
 
   req.log.info({ bookingId: booking.id, userId: user.id }, "Booking updated");
