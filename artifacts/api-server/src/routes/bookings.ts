@@ -445,8 +445,16 @@ async function cleanupGraphEvents(
       if (eventId) {
         try {
           await deleteRoomEvent(rooms[ri].mailboxAddress, eventId);
-        } catch {
-          // Best-effort cleanup; log but don't throw
+        } catch (err) {
+          // Best-effort cleanup; notify admins of orphaned event
+          const room = rooms[ri];
+          const details =
+            `An orphaned Microsoft 365 calendar event remains in the room's mailbox after booking rollback cleanup failed.\n` +
+            `Orphaned event ID: ${eventId}\n` +
+            `Error: ${err instanceof Error ? err.message : String(err)}`;
+          sendGraphFailureNotification("delete", room.id, room.displayName, room.mailboxAddress, details).catch(
+            () => {},
+          );
         }
       }
     }
