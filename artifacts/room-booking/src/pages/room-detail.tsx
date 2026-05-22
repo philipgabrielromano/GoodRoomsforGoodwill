@@ -67,7 +67,9 @@ export default function RoomDetail() {
   // Recurrence state
   const [enableRecurrence, setEnableRecurrence] = useState(false);
   const [recurrenceType, setRecurrenceType] = useState<"daily" | "weekly" | "custom">("weekly");
+  const [recurrenceEndMode, setRecurrenceEndMode] = useState<"date" | "count">("date");
   const [recurrenceEndDate, setRecurrenceEndDate] = useState("");
+  const [recurrenceCount, setRecurrenceCount] = useState("10");
   const [customDays, setCustomDays] = useState<number[]>([]);
 
   // Recurrence preview state
@@ -120,9 +122,16 @@ export default function RoomDetail() {
     }
 
     if (enableRecurrence) {
-      if (!recurrenceEndDate) {
+      if (recurrenceEndMode === "date" && !recurrenceEndDate) {
         toast.error("Please enter a recurrence end date.");
         return;
+      }
+      if (recurrenceEndMode === "count") {
+        const n = parseInt(recurrenceCount, 10);
+        if (isNaN(n) || n < 1 || n > 104) {
+          toast.error("Please enter a number of occurrences between 1 and 104.");
+          return;
+        }
       }
       if (recurrenceType === "custom" && customDays.length === 0) {
         toast.error("Please select at least one day of the week for custom recurrence.");
@@ -143,7 +152,8 @@ export default function RoomDetail() {
           recurrence: enableRecurrence
             ? {
                 type: recurrenceType,
-                endDate: recurrenceEndDate,
+                endDate: recurrenceEndMode === "date" ? recurrenceEndDate : undefined,
+                occurrenceCount: recurrenceEndMode === "count" ? parseInt(recurrenceCount, 10) : undefined,
                 daysOfWeek: recurrenceType === "custom" ? customDays : undefined,
               }
             : undefined,
@@ -233,26 +243,38 @@ export default function RoomDetail() {
   const MAX_OCCURRENCES = 104;
 
   const computeOccurrences = (): Date[] => {
-    if (!enableRecurrence || !recurrenceEndDate) return [];
-    const end = new Date(recurrenceEndDate + "T23:59:59");
-    if (isNaN(end.getTime())) return [];
+    if (!enableRecurrence) return [];
+
+    const parsedCount = parseInt(recurrenceCount, 10);
+    const maxCount = recurrenceEndMode === "count"
+      ? (isNaN(parsedCount) || parsedCount < 1 ? 0 : Math.min(parsedCount, MAX_OCCURRENCES))
+      : MAX_OCCURRENCES;
+
+    if (recurrenceEndMode === "count" && maxCount === 0) return [];
+
+    const endBoundary = recurrenceEndMode === "date"
+      ? (recurrenceEndDate ? new Date(recurrenceEndDate + "T23:59:59") : null)
+      : new Date(8640000000000000);
+
+    if (!endBoundary || isNaN(endBoundary.getTime())) return [];
+
     const dates: Date[] = [];
     let cursor = new Date(selectedDate);
     cursor.setHours(0, 0, 0, 0);
 
     if (recurrenceType === "daily") {
-      while (cursor <= end && dates.length < MAX_OCCURRENCES) {
+      while (cursor <= endBoundary && dates.length < maxCount) {
         dates.push(new Date(cursor));
         cursor = addDays(cursor, 1);
       }
     } else if (recurrenceType === "weekly") {
-      while (cursor <= end && dates.length < MAX_OCCURRENCES) {
+      while (cursor <= endBoundary && dates.length < maxCount) {
         dates.push(new Date(cursor));
         cursor = addDays(cursor, 7);
       }
     } else if (recurrenceType === "custom") {
       if (customDays.length === 0) return [];
-      while (cursor <= end && dates.length < MAX_OCCURRENCES) {
+      while (cursor <= endBoundary && dates.length < maxCount) {
         if (customDays.includes(getDay(cursor))) {
           dates.push(new Date(cursor));
         }
@@ -263,7 +285,7 @@ export default function RoomDetail() {
   };
 
   const occurrences = computeOccurrences();
-  const occurrencesCapped = occurrences.length === MAX_OCCURRENCES;
+  const occurrencesCapped = recurrenceEndMode === "date" && occurrences.length === MAX_OCCURRENCES;
 
   // Extract clock time from the selected start/end (UTC HH:MM:SS) for cross-date comparison
   const startTimeUTC = startTime ? startTime.substring(11, 19) : null;
@@ -555,16 +577,54 @@ export default function RoomDetail() {
                       )}
 
                       <div className="space-y-1.5">
-                        <Label htmlFor="recEndDate" className="text-xs text-muted-foreground">End date</Label>
-                        <Input
-                          id="recEndDate"
-                          type="date"
-                          value={recurrenceEndDate}
-                          min={format(selectedDate, "yyyy-MM-dd")}
-                          onChange={e => setRecurrenceEndDate(e.target.value)}
-                          className="h-8 text-sm"
-                          required={enableRecurrence}
-                        />
+                        <Label className="text-xs text-muted-foreground">End condition</Label>
+                        <div className="flex gap-1 p-0.5 rounded-md bg-muted border border-border">
+                          <button
+                            type="button"
+                            onClick={() => setRecurrenceEndMode("date")}
+                            className={`flex-1 text-xs py-1 rounded transition-colors ${
+                              recurrenceEndMode === "date"
+                                ? "bg-background text-foreground shadow-sm font-medium"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            By date
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRecurrenceEndMode("count")}
+                            className={`flex-1 text-xs py-1 rounded transition-colors ${
+                              recurrenceEndMode === "count"
+                                ? "bg-background text-foreground shadow-sm font-medium"
+                                : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            After N times
+                          </button>
+                        </div>
+                        {recurrenceEndMode === "date" ? (
+                          <Input
+                            id="recEndDate"
+                            type="date"
+                            value={recurrenceEndDate}
+                            min={format(selectedDate, "yyyy-MM-dd")}
+                            onChange={e => setRecurrenceEndDate(e.target.value)}
+                            className="h-8 text-sm"
+                          />
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              id="recCount"
+                              type="number"
+                              min="1"
+                              max="104"
+                              value={recurrenceCount}
+                              onChange={e => setRecurrenceCount(e.target.value)}
+                              className="h-8 text-sm w-20"
+                            />
+                            <span className="text-xs text-muted-foreground">occurrence{parseInt(recurrenceCount, 10) !== 1 ? "s" : ""}</span>
+                          </div>
+                        )}
                       </div>
 
                       {occurrences.length > 0 && (

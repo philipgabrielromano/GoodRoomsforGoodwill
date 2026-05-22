@@ -95,32 +95,37 @@ async function sendBookingNotifications(
 function generateOccurrences(
   start: Date,
   end: Date,
-  recurrence: { type: string; endDate: Date; daysOfWeek?: number[] } | null | undefined,
+  recurrence: { type: string; endDate?: Date; occurrenceCount?: number; daysOfWeek?: number[] } | null | undefined,
 ): Array<{ start: Date; end: Date }> {
   if (!recurrence) return [{ start, end }];
 
   const duration = end.getTime() - start.getTime();
-  const endDate = new Date(recurrence.endDate);
-  endDate.setHours(23, 59, 59, 999);
+  const maxCount = recurrence.occurrenceCount ?? 104;
+
+  // Determine end boundary — either from endDate or a sentinel far in the future when using count-based
+  const endDate = recurrence.endDate
+    ? new Date(recurrence.endDate)
+    : new Date(8640000000000000); // max JS date
+  if (recurrence.endDate) endDate.setHours(23, 59, 59, 999);
 
   const occurrences: Array<{ start: Date; end: Date }> = [];
 
   if (recurrence.type === "daily") {
     let current = new Date(start);
-    while (current <= endDate && occurrences.length < 104) {
+    while (current <= endDate && occurrences.length < maxCount) {
       occurrences.push({ start: new Date(current), end: new Date(current.getTime() + duration) });
       current = new Date(current.getTime() + 24 * 60 * 60 * 1000);
     }
   } else if (recurrence.type === "weekly") {
     let current = new Date(start);
-    while (current <= endDate && occurrences.length < 104) {
+    while (current <= endDate && occurrences.length < maxCount) {
       occurrences.push({ start: new Date(current), end: new Date(current.getTime() + duration) });
       current = new Date(current.getTime() + 7 * 24 * 60 * 60 * 1000);
     }
   } else if (recurrence.type === "custom") {
     const days = recurrence.daysOfWeek ?? [];
     let current = new Date(start);
-    while (current <= endDate && occurrences.length < 104) {
+    while (current <= endDate && occurrences.length < maxCount) {
       if (days.includes(current.getDay())) {
         occurrences.push({ start: new Date(current), end: new Date(current.getTime() + duration) });
       }
