@@ -673,6 +673,93 @@ export const UpdateGlobalSettingsResponse = zod.object({
 
 
 /**
+ * @summary List active setup configurations (room shapes) available for bookings
+ */
+export const ListSetupConfigsResponseItem = zod.object({
+  "id": zod.number(),
+  "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
+  "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+export const ListSetupConfigsResponse = zod.array(ListSetupConfigsResponseItem)
+
+
+/**
+ * @summary List all setup configurations (admin view, includes inactive)
+ */
+export const ListAdminSetupConfigsResponseItem = zod.object({
+  "id": zod.number(),
+  "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
+  "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+export const ListAdminSetupConfigsResponse = zod.array(ListAdminSetupConfigsResponseItem)
+
+
+/**
+ * @summary Create a new setup configuration
+ */
+export const createSetupConfigBodyValueMax = 64;
+
+
+export const createSetupConfigBodyValueRegExp = new RegExp('^[a-z0-9][a-z0-9-]\*$');
+export const createSetupConfigBodyLabelMax = 80;
+
+
+
+export const CreateSetupConfigBody = zod.object({
+  "value": zod.string().min(1).max(createSetupConfigBodyValueMax).regex(createSetupConfigBodyValueRegExp).describe('Lowercase letters, digits, and hyphens only. Cannot be changed after creation.'),
+  "label": zod.string().min(1).max(createSetupConfigBodyLabelMax),
+  "sortOrder": zod.number().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const CreateSetupConfigResponse = zod.object({
+  "id": zod.number(),
+  "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
+  "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+
+
+/**
+ * @summary Update a setup configuration
+ */
+export const UpdateSetupConfigParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updateSetupConfigBodyLabelMax = 80;
+
+
+
+export const UpdateSetupConfigBody = zod.object({
+  "label": zod.string().min(1).max(updateSetupConfigBodyLabelMax).optional(),
+  "sortOrder": zod.number().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const UpdateSetupConfigResponse = zod.object({
+  "id": zod.number(),
+  "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
+  "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+
+
+/**
+ * @summary Delete a setup configuration. Blocked when in use; deactivate instead.
+ */
+export const DeleteSetupConfigParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
  * @summary Get Microsoft 365 integration connection status
  */
 export const GetAdminM365StatusResponse = zod.object({

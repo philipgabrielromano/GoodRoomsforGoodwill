@@ -392,6 +392,49 @@ export interface GlobalSettingsUpdate {
   maxBookingMinutes?: number;
 }
 
+export interface SetupConfig {
+  id: number;
+  /** Stable identifier stored on bookings and rooms (e.g. "boardroom") */
+  value: string;
+  /** Human-readable name shown in the UI (e.g. "Boardroom") */
+  label: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface SetupConfigInput {
+  /**
+     * Lowercase letters, digits, and hyphens only. Cannot be changed after creation.
+     * @minLength 1
+     * @maxLength 64
+     * @pattern ^[a-z0-9][a-z0-9-]*$
+     */
+  value: string;
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  label: string;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+export interface SetupConfigUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 80
+     */
+  label?: string;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+export interface SetupConfigInUseError {
+  error: string;
+  bookingCount: number;
+  roomCount: number;
+}
+
 export interface ReconcileBrandingLogosResult {
   /** Number of logo objects found under the branding/ prefix */
   scanned: number;

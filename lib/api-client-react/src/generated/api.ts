@@ -48,6 +48,10 @@ import type {
   RoomStats,
   RoomUpdate,
   SearchRoomsParams,
+  SetupConfig,
+  SetupConfigInUseError,
+  SetupConfigInput,
+  SetupConfigUpdate,
   SyncRoomsFromM365Input,
   SyncRoomsFromM365Result,
   UserLogin,
@@ -2533,6 +2537,373 @@ export const useUpdateGlobalSettings = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getUpdateGlobalSettingsMutationOptions(options));
+    }
+
+export const getListSetupConfigsUrl = () => {
+
+
+
+
+  return `/api/setup-configs`
+}
+
+/**
+ * @summary List active setup configurations (room shapes) available for bookings
+ */
+export const listSetupConfigs = async ( options?: RequestInit): Promise<SetupConfig[]> => {
+
+  return customFetch<SetupConfig[]>(getListSetupConfigsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListSetupConfigsQueryKey = () => {
+    return [
+    `/api/setup-configs`
+    ] as const;
+    }
+
+
+export const getListSetupConfigsQueryOptions = <TData = Awaited<ReturnType<typeof listSetupConfigs>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSetupConfigs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListSetupConfigsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listSetupConfigs>>> = ({ signal }) => listSetupConfigs({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listSetupConfigs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListSetupConfigsQueryResult = NonNullable<Awaited<ReturnType<typeof listSetupConfigs>>>
+export type ListSetupConfigsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List active setup configurations (room shapes) available for bookings
+ */
+
+export function useListSetupConfigs<TData = Awaited<ReturnType<typeof listSetupConfigs>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listSetupConfigs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListSetupConfigsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListAdminSetupConfigsUrl = () => {
+
+
+
+
+  return `/api/admin/setup-configs`
+}
+
+/**
+ * @summary List all setup configurations (admin view, includes inactive)
+ */
+export const listAdminSetupConfigs = async ( options?: RequestInit): Promise<SetupConfig[]> => {
+
+  return customFetch<SetupConfig[]>(getListAdminSetupConfigsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminSetupConfigsQueryKey = () => {
+    return [
+    `/api/admin/setup-configs`
+    ] as const;
+    }
+
+
+export const getListAdminSetupConfigsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminSetupConfigs>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminSetupConfigs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminSetupConfigsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminSetupConfigs>>> = ({ signal }) => listAdminSetupConfigs({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminSetupConfigs>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminSetupConfigsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminSetupConfigs>>>
+export type ListAdminSetupConfigsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List all setup configurations (admin view, includes inactive)
+ */
+
+export function useListAdminSetupConfigs<TData = Awaited<ReturnType<typeof listAdminSetupConfigs>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminSetupConfigs>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminSetupConfigsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getCreateSetupConfigUrl = () => {
+
+
+
+
+  return `/api/admin/setup-configs`
+}
+
+/**
+ * @summary Create a new setup configuration
+ */
+export const createSetupConfig = async (setupConfigInput: SetupConfigInput, options?: RequestInit): Promise<SetupConfig> => {
+
+  return customFetch<SetupConfig>(getCreateSetupConfigUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      setupConfigInput,)
+  }
+);}
+
+
+
+
+export const getCreateSetupConfigMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSetupConfig>>, TError,{data: BodyType<SetupConfigInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createSetupConfig>>, TError,{data: BodyType<SetupConfigInput>}, TContext> => {
+
+const mutationKey = ['createSetupConfig'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createSetupConfig>>, {data: BodyType<SetupConfigInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createSetupConfig(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateSetupConfigMutationResult = NonNullable<Awaited<ReturnType<typeof createSetupConfig>>>
+    export type CreateSetupConfigMutationBody = BodyType<SetupConfigInput>
+    export type CreateSetupConfigMutationError = ErrorType<void>
+
+    /**
+ * @summary Create a new setup configuration
+ */
+export const useCreateSetupConfig = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createSetupConfig>>, TError,{data: BodyType<SetupConfigInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createSetupConfig>>,
+        TError,
+        {data: BodyType<SetupConfigInput>},
+        TContext
+      > => {
+      return useMutation(getCreateSetupConfigMutationOptions(options));
+    }
+
+export const getUpdateSetupConfigUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/setup-configs/${id}`
+}
+
+/**
+ * @summary Update a setup configuration
+ */
+export const updateSetupConfig = async (id: number,
+    setupConfigUpdate: SetupConfigUpdate, options?: RequestInit): Promise<SetupConfig> => {
+
+  return customFetch<SetupConfig>(getUpdateSetupConfigUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      setupConfigUpdate,)
+  }
+);}
+
+
+
+
+export const getUpdateSetupConfigMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSetupConfig>>, TError,{id: number;data: BodyType<SetupConfigUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateSetupConfig>>, TError,{id: number;data: BodyType<SetupConfigUpdate>}, TContext> => {
+
+const mutationKey = ['updateSetupConfig'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateSetupConfig>>, {id: number;data: BodyType<SetupConfigUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateSetupConfig(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateSetupConfigMutationResult = NonNullable<Awaited<ReturnType<typeof updateSetupConfig>>>
+    export type UpdateSetupConfigMutationBody = BodyType<SetupConfigUpdate>
+    export type UpdateSetupConfigMutationError = ErrorType<void>
+
+    /**
+ * @summary Update a setup configuration
+ */
+export const useUpdateSetupConfig = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateSetupConfig>>, TError,{id: number;data: BodyType<SetupConfigUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateSetupConfig>>,
+        TError,
+        {id: number;data: BodyType<SetupConfigUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateSetupConfigMutationOptions(options));
+    }
+
+export const getDeleteSetupConfigUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/setup-configs/${id}`
+}
+
+/**
+ * @summary Delete a setup configuration. Blocked when in use; deactivate instead.
+ */
+export const deleteSetupConfig = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteSetupConfigUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteSetupConfigMutationOptions = <TError = ErrorType<void | SetupConfigInUseError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSetupConfig>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteSetupConfig>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteSetupConfig'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteSetupConfig>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteSetupConfig(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteSetupConfigMutationResult = NonNullable<Awaited<ReturnType<typeof deleteSetupConfig>>>
+
+    export type DeleteSetupConfigMutationError = ErrorType<void | SetupConfigInUseError>
+
+    /**
+ * @summary Delete a setup configuration. Blocked when in use; deactivate instead.
+ */
+export const useDeleteSetupConfig = <TError = ErrorType<void | SetupConfigInUseError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteSetupConfig>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteSetupConfig>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteSetupConfigMutationOptions(options));
     }
 
 export const getGetAdminM365StatusUrl = () => {

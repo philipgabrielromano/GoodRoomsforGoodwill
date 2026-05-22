@@ -689,6 +689,113 @@ paths:
               schema:
                 $ref: "#/components/schemas/GlobalSettings"
 
+  /setup-configs:
+    get:
+      operationId: listSetupConfigs
+      tags: [setup-configs]
+      summary: List active setup configurations (room shapes) available for bookings
+      responses:
+        "200":
+          description: Active setup configurations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SetupConfig"
+
+  /admin/setup-configs:
+    get:
+      operationId: listAdminSetupConfigs
+      tags: [setup-configs]
+      summary: List all setup configurations (admin view, includes inactive)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: All setup configurations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SetupConfig"
+    post:
+      operationId: createSetupConfig
+      tags: [setup-configs]
+      summary: Create a new setup configuration
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupConfigInput"
+      responses:
+        "200":
+          description: Created setup configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupConfig"
+        "409":
+          description: A setup configuration with this value already exists
+
+  /admin/setup-configs/{id}:
+    put:
+      operationId: updateSetupConfig
+      tags: [setup-configs]
+      summary: Update a setup configuration
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupConfigUpdate"
+      responses:
+        "200":
+          description: Updated setup configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupConfig"
+        "404":
+          description: Not found
+        "409":
+          description: A setup configuration with this value already exists
+    delete:
+      operationId: deleteSetupConfig
+      tags: [setup-configs]
+      summary: Delete a setup configuration. Blocked when in use; deactivate instead.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+        "409":
+          description: Setup configuration is in use by bookings or rooms; deactivate instead
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupConfigInUseError"
+
   /admin/m365-status:
     get:
       operationId: getAdminM365Status
@@ -1469,6 +1576,65 @@ components:
         minBookingMinutes:
           type: integer
         maxBookingMinutes:
+          type: integer
+
+    SetupConfig:
+      type: object
+      required: [id, value, label, sortOrder, active]
+      properties:
+        id:
+          type: integer
+        value:
+          type: string
+          description: Stable identifier stored on bookings and rooms (e.g. "boardroom")
+        label:
+          type: string
+          description: Human-readable name shown in the UI (e.g. "Boardroom")
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    SetupConfigInput:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[a-z0-9][a-z0-9-]*$"
+          description: Lowercase letters, digits, and hyphens only. Cannot be changed after creation.
+        label:
+          type: string
+          minLength: 1
+          maxLength: 80
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    SetupConfigUpdate:
+      type: object
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 80
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    SetupConfigInUseError:
+      type: object
+      required: [error, bookingCount, roomCount]
+      properties:
+        error:
+          type: string
+        bookingCount:
+          type: integer
+        roomCount:
           type: integer
 
     ReconcileBrandingLogosResult:

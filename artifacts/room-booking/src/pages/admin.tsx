@@ -25,9 +25,19 @@ import {
   useDeleteAdminRoom,
   useSyncRoomsFromM365,
   type SyncRoomsFromM365Result,
+  useListSetupConfigs,
+  useListAdminSetupConfigs,
+  useCreateSetupConfig,
+  useUpdateSetupConfig,
+  useDeleteSetupConfig,
+  getListSetupConfigsQueryKey,
+  getListAdminSetupConfigsQueryKey,
+  type SetupConfig,
   useCreateAdminContact,
   useDeleteAdminContact,
   getListAdminRoomsQueryKey,
+  getListRoomsQueryKey,
+  getListBookingsQueryKey,
   getListAdminContactsQueryKey,
   getGetAdminDashboardQueryKey,
   getListAdminBookingsQueryKey,
@@ -54,7 +64,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown } from "lucide-react";
 import { toast } from "sonner";
 
 function M365StatusBadge() {
@@ -147,6 +157,7 @@ function AdminTabs() {
           <TabsTrigger value="contacts" className="gap-2"><Users className="h-4 w-4" /> Contacts</TabsTrigger>
           <TabsTrigger value="sync-issues" className="gap-2"><AlertTriangle className="h-4 w-4" /> Sync Issues</TabsTrigger>
           <TabsTrigger value="branding" className="gap-2"><Paintbrush className="h-4 w-4" /> Branding</TabsTrigger>
+          <TabsTrigger value="setup-configs" className="gap-2"><LayoutGrid className="h-4 w-4" /> Setup Shapes</TabsTrigger>
           <TabsTrigger value="settings" className="gap-2"><Settings className="h-4 w-4" /> Settings</TabsTrigger>
         </TabsList>
 
@@ -164,6 +175,9 @@ function AdminTabs() {
         </TabsContent>
         <TabsContent value="branding" className="animate-in fade-in">
           <BrandingManager />
+        </TabsContent>
+        <TabsContent value="setup-configs" className="animate-in fade-in">
+          <SetupConfigsManager />
         </TabsContent>
         <TabsContent value="settings" className="animate-in fade-in">
           <SettingsManager />
@@ -198,15 +212,14 @@ function AdminStats() {
   );
 }
 
-const SETUP_LABELS: { value: string; label: string }[] = [
-  { value: "boardroom", label: "Boardroom" },
-  { value: "classroom", label: "Classroom" },
-  { value: "u-shape", label: "U-Shape" },
-  { value: "theatre", label: "Theatre" },
-  { value: "hollow-square", label: "Hollow Square" },
-  { value: "standing", label: "Standing" },
-  { value: "open", label: "Open" },
-];
+function useSetupOptionsCatalog() {
+  const { data } = useListSetupConfigs();
+  return data ?? [];
+}
+
+function setupLabelFor(value: string, catalog: SetupConfig[]): string {
+  return catalog.find(c => c.value === value)?.label ?? value;
+}
 
 type BookingEditForm = {
   title: string;
@@ -231,6 +244,7 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
   const cancelSeries = useCancelAdminSeries();
   const updateBooking = useUpdateBooking();
   const updateSeries = useUpdateBookingSeries();
+  const adminSetupCatalog = useSetupOptionsCatalog();
 
   const [cancelTarget, setCancelTarget] = useState<{ groupId: string; title: string; count: number } | null>(null);
   const [auditTarget, setAuditTarget] = useState<AdminBooking | null>(null);
@@ -575,9 +589,12 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SETUP_LABELS.map(opt => (
+                  {adminSetupCatalog.map(opt => (
                     <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                   ))}
+                  {editForm.setupConfig && !adminSetupCatalog.some(o => o.value === editForm.setupConfig) && (
+                    <SelectItem value={editForm.setupConfig}>{editForm.setupConfig} (removed)</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -981,9 +998,6 @@ function GraphFailuresManager({ onOpenBooking }: { onOpenBooking: (bookingId: nu
   );
 }
 
-const SETUP_OPTIONS = ["boardroom", "classroom", "u-shape", "theatre", "standing", "open"] as const;
-type SetupOption = (typeof SETUP_OPTIONS)[number];
-
 type RoomFormData = {
   displayName: string;
   mailboxAddress: string;
@@ -1037,6 +1051,7 @@ function RoomsManager() {
   const deleteRoom = useDeleteAdminRoom();
   const syncRooms = useSyncRoomsFromM365();
 
+  const setupCatalog = useSetupOptionsCatalog();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [form, setForm] = useState<RoomFormData>(emptyRoomForm());
@@ -1257,22 +1272,24 @@ function RoomsManager() {
               <div className="col-span-2 space-y-2">
                 <Label>Setup Configurations Available</Label>
                 <div className="flex flex-wrap gap-2">
-                  {SETUP_OPTIONS.map(option => (
+                  {setupCatalog.length === 0 ? (
+                    <p className="text-xs text-muted-foreground">No setup shapes defined. Add some in the "Setup Shapes" tab.</p>
+                  ) : setupCatalog.map(option => (
                     <button
-                      key={option}
+                      key={option.value}
                       type="button"
-                      onClick={() => setForm(f => ({ ...f, setupOptions: toggleSetupOption(f.setupOptions, option) }))}
-                      className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors capitalize ${
-                        form.setupOptions.includes(option)
+                      onClick={() => setForm(f => ({ ...f, setupOptions: toggleSetupOption(f.setupOptions, option.value) }))}
+                      className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+                        form.setupOptions.includes(option.value)
                           ? "bg-primary text-primary-foreground border-primary"
                           : "bg-background text-muted-foreground border-border hover:border-primary"
                       }`}
                     >
-                      {option}
+                      {option.label}
                     </button>
                   ))}
                 </div>
-                <p className="text-xs text-muted-foreground">Click to toggle which room setup styles are bookable</p>
+                <p className="text-xs text-muted-foreground">Click to toggle which room setup styles are bookable. Manage the catalog in the "Setup Shapes" tab.</p>
               </div>
               <div className="col-span-2 flex items-center gap-3">
                 <Switch id="active" checked={form.active} onCheckedChange={v => setForm(f => ({ ...f, active: v }))} />
@@ -1820,5 +1837,309 @@ function SettingsManager() {
         </CardContent>
       </form>
     </Card>
+  );
+}
+
+function SetupConfigsManager() {
+  const qc = useQueryClient();
+  const { data: configs, isLoading } = useListAdminSetupConfigs();
+  const createConfig = useCreateSetupConfig();
+  const updateConfig = useUpdateSetupConfig();
+  const deleteConfig = useDeleteSetupConfig();
+
+  const [addForm, setAddForm] = useState({ value: "", label: "" });
+  const [valueTouched, setValueTouched] = useState(false);
+  const [editing, setEditing] = useState<SetupConfig | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<SetupConfig | null>(null);
+  const [deleteUsage, setDeleteUsage] = useState<{ bookingCount: number; roomCount: number } | null>(null);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminSetupConfigsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListSetupConfigsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListAdminRoomsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListRoomsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListBookingsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListAdminBookingsQueryKey() });
+  };
+
+  const slugify = (s: string) =>
+    s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
+
+  const handleLabelChange = (label: string) => {
+    setAddForm(f => ({ label, value: valueTouched ? f.value : slugify(label) }));
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = addForm.value.trim().toLowerCase();
+    const label = addForm.label.trim();
+    if (!value || !label) {
+      toast.error("Both name and identifier are required.");
+      return;
+    }
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(value)) {
+      toast.error("Identifier must be lowercase letters, digits, and hyphens (e.g. \"hollow-square\").");
+      return;
+    }
+    try {
+      await createConfig.mutateAsync({ data: { value, label } });
+      toast.success(`Added "${label}".`);
+      setAddForm({ value: "", label: "" });
+      setValueTouched(false);
+      invalidate();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to add setup shape";
+      toast.error(message);
+    }
+  };
+
+  const handleToggleActive = async (c: SetupConfig) => {
+    try {
+      await updateConfig.mutateAsync({ id: c.id, data: { active: !c.active } });
+      toast.success(c.active ? `"${c.label}" hidden from new bookings.` : `"${c.label}" available again.`);
+      invalidate();
+    } catch {
+      toast.error("Failed to update setup shape");
+    }
+  };
+
+  const handleMove = async (c: SetupConfig, direction: -1 | 1) => {
+    if (!configs) return;
+    const sorted = [...configs].sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label));
+    const idx = sorted.findIndex(x => x.id === c.id);
+    const swap = sorted[idx + direction];
+    if (!swap) return;
+    try {
+      await Promise.all([
+        updateConfig.mutateAsync({ id: c.id, data: { sortOrder: swap.sortOrder } }),
+        updateConfig.mutateAsync({ id: swap.id, data: { sortOrder: c.sortOrder } }),
+      ]);
+      invalidate();
+    } catch {
+      toast.error("Failed to reorder");
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    const label = editLabel.trim();
+    if (!label) { toast.error("Name is required."); return; }
+    try {
+      await updateConfig.mutateAsync({ id: editing.id, data: { label } });
+      toast.success("Saved.");
+      setEditing(null);
+      invalidate();
+    } catch {
+      toast.error("Failed to save");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteConfig.mutateAsync({ id: deleteTarget.id });
+      toast.success(`Deleted "${deleteTarget.label}".`);
+      setDeleteTarget(null);
+      setDeleteUsage(null);
+      invalidate();
+    } catch (err: unknown) {
+      const e = err as { status?: number; data?: { bookingCount?: number; roomCount?: number }; message?: string };
+      if (e?.status === 409) {
+        setDeleteUsage({
+          bookingCount: e.data?.bookingCount ?? 0,
+          roomCount: e.data?.roomCount ?? 0,
+        });
+      } else {
+        toast.error(e?.message ?? "Failed to delete setup shape");
+      }
+    }
+  };
+
+  if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
+
+  const sorted = [...(configs ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label),
+  );
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <Card>
+        <CardHeader>
+          <CardTitle>Setup Shapes</CardTitle>
+          <CardDescription>
+            Define the room configurations (boardroom, classroom, U-shape, …) that admins can attach to rooms and that users pick when booking.
+            Deactivate a shape to hide it from new bookings without affecting historical bookings.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {sorted.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No shapes yet — add one below.</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {sorted.map((c, idx) => {
+                const isEditing = editing?.id === c.id;
+                return (
+                  <li key={c.id} className="px-3 py-2 flex items-center gap-3">
+                    <div className="flex flex-col">
+                      <button
+                        type="button"
+                        className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        onClick={() => handleMove(c, -1)}
+                        disabled={idx === 0 || updateConfig.isPending}
+                        aria-label="Move up"
+                      >
+                        <ArrowUp className="h-3 w-3" />
+                      </button>
+                      <button
+                        type="button"
+                        className="p-1 text-muted-foreground hover:text-foreground disabled:opacity-30"
+                        onClick={() => handleMove(c, 1)}
+                        disabled={idx === sorted.length - 1 || updateConfig.isPending}
+                        aria-label="Move down"
+                      >
+                        <ArrowDown className="h-3 w-3" />
+                      </button>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      {isEditing ? (
+                        <Input
+                          value={editLabel}
+                          onChange={e => setEditLabel(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === "Enter") { e.preventDefault(); handleSaveEdit(); }
+                            if (e.key === "Escape") setEditing(null);
+                          }}
+                          autoFocus
+                        />
+                      ) : (
+                        <>
+                          <div className="font-medium truncate">{c.label}</div>
+                          <div className="text-xs text-muted-foreground truncate font-mono">{c.value}</div>
+                        </>
+                      )}
+                    </div>
+                    {!c.active && <Badge variant="outline" className="text-xs">Inactive</Badge>}
+                    {isEditing ? (
+                      <>
+                        <Button size="sm" onClick={handleSaveEdit} disabled={updateConfig.isPending}>Save</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Switch
+                          checked={c.active}
+                          onCheckedChange={() => handleToggleActive(c)}
+                          disabled={updateConfig.isPending}
+                          aria-label={c.active ? "Deactivate" : "Activate"}
+                        />
+                        <Button size="sm" variant="ghost" onClick={() => { setEditing(c); setEditLabel(c.label); }}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => { setDeleteTarget(c); setDeleteUsage(null); }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <form onSubmit={handleCreate}>
+          <CardHeader>
+            <CardTitle>Add a Setup Shape</CardTitle>
+            <CardDescription>The identifier is the stable key stored on rooms and bookings — it can't be changed later.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-shape-label">Display name</Label>
+              <Input
+                id="new-shape-label"
+                placeholder="e.g. Hollow Square"
+                value={addForm.label}
+                onChange={e => handleLabelChange(e.target.value)}
+                maxLength={80}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="new-shape-value">Identifier</Label>
+              <Input
+                id="new-shape-value"
+                placeholder="e.g. hollow-square"
+                value={addForm.value}
+                onChange={e => { setValueTouched(true); setAddForm(f => ({ ...f, value: e.target.value })); }}
+                pattern="[a-z0-9][a-z0-9\-]*"
+                maxLength={64}
+                required
+              />
+              <p className="text-xs text-muted-foreground">Lowercase letters, digits, and hyphens.</p>
+            </div>
+          </CardContent>
+          <CardContent>
+            <Button type="submit" disabled={createConfig.isPending} className="gap-2">
+              {createConfig.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              <Plus className="h-4 w-4" /> Add Shape
+            </Button>
+          </CardContent>
+        </form>
+      </Card>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => { if (!open) { setDeleteTarget(null); setDeleteUsage(null); } }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {deleteUsage ? `Cannot delete "${deleteTarget?.label}"` : `Delete "${deleteTarget?.label}"?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteUsage ? (
+                <>
+                  This shape is currently used by{" "}
+                  {deleteUsage.bookingCount > 0 && (<><strong>{deleteUsage.bookingCount}</strong> booking{deleteUsage.bookingCount === 1 ? "" : "s"}</>)}
+                  {deleteUsage.bookingCount > 0 && deleteUsage.roomCount > 0 && " and "}
+                  {deleteUsage.roomCount > 0 && (<><strong>{deleteUsage.roomCount}</strong> room{deleteUsage.roomCount === 1 ? "" : "s"}</>)}
+                  . Deactivate it instead to hide it from new bookings while preserving history.
+                </>
+              ) : (
+                <>This shape will be removed from the catalog. If it isn't in use anywhere, it will be permanently deleted.</>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Close</AlertDialogCancel>
+            {deleteUsage ? (
+              <AlertDialogAction
+                onClick={async (e) => {
+                  e.preventDefault();
+                  if (!deleteTarget) return;
+                  await handleToggleActive(deleteTarget);
+                  setDeleteTarget(null);
+                  setDeleteUsage(null);
+                }}
+              >
+                Deactivate Instead
+              </AlertDialogAction>
+            ) : (
+              <AlertDialogAction
+                onClick={async (e) => { e.preventDefault(); await handleDelete(); }}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                Delete
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
   );
 }

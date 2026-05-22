@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
-import { useListBookings, useCancelBooking, useCancelBookingSeries, useUpdateBooking, useUpdateBookingSeries, getListBookingsQueryKey } from "@workspace/api-client-react";
+import { useListBookings, useCancelBooking, useCancelBookingSeries, useUpdateBooking, useUpdateBookingSeries, useListSetupConfigs, getListBookingsQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -181,13 +181,8 @@ export default function Bookings() {
     }
   };
 
-  const setupOptions = [
-    { value: "boardroom", label: "Boardroom" },
-    { value: "classroom", label: "Classroom" },
-    { value: "u-shape", label: "U-Shape" },
-    { value: "theatre", label: "Theatre" },
-    { value: "hollow-square", label: "Hollow Square" },
-  ];
+  const { data: setupOptionsData } = useListSetupConfigs();
+  const setupOptions = setupOptionsData ?? [];
 
   const upcomingBookings = bookings?.filter(b => b.status === "confirmed" && new Date(b.endAt) > new Date()) || [];
   const pastBookings = bookings?.filter(b => b.status === "cancelled" || new Date(b.endAt) <= new Date()) || [];
@@ -438,6 +433,9 @@ export default function Bookings() {
                   {setupOptions.map(opt => (
                     <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                   ))}
+                  {editForm.setupConfig && !setupOptions.some(o => o.value === editForm.setupConfig) && (
+                    <SelectItem value={editForm.setupConfig}>{editForm.setupConfig} (removed)</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>

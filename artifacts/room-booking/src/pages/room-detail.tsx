@@ -7,6 +7,7 @@ import {
   useGetRoomStats,
   useCreateBooking,
   useListRooms,
+  useListSetupConfigs,
   getRoomAvailability,
   getGetRoomQueryKey,
   getGetRoomAvailabilityQueryKey,
@@ -28,15 +29,6 @@ import { format, parseISO, addDays, getDay } from "date-fns";
 import { toast } from "sonner";
 import { useQueryClient, useQueries } from "@tanstack/react-query";
 
-const SETUP_OPTIONS = [
-  { value: "boardroom", label: "Boardroom" },
-  { value: "classroom", label: "Classroom" },
-  { value: "u-shape", label: "U-Shape" },
-  { value: "theatre", label: "Theatre" },
-  { value: "hollow-square", label: "Hollow Square" },
-  { value: "reception", label: "Reception" },
-  { value: "workshop", label: "Workshop" }
-];
 
 const DAYS_OF_WEEK = [
   { value: 0, label: "Sun" },
@@ -86,6 +78,7 @@ export default function RoomDetail() {
     }
   }, [user, authLoading, setLocation]);
 
+  const { data: setupCatalog } = useListSetupConfigs();
   const { data: room, isLoading: roomLoading } = useGetRoom(roomId, {
     query: {
       enabled: !!roomId && !!user,
@@ -560,8 +553,8 @@ export default function RoomDetail() {
                     </SelectTrigger>
                     <SelectContent>
                       {room.setupOptions.map(opt => {
-                        const option = SETUP_OPTIONS.find(o => o.value === opt) || { value: opt, label: opt };
-                        return <SelectItem key={opt} value={option.value}>{option.label}</SelectItem>;
+                        const match = (setupCatalog ?? []).find(o => o.value === opt);
+                        return <SelectItem key={opt} value={opt}>{match?.label ?? opt}</SelectItem>;
                       })}
                     </SelectContent>
                   </Select>
