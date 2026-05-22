@@ -143,7 +143,21 @@ router.post("/admin/rooms/sync-from-m365", requireAuth, requireAdmin, async (req
     places = await listTenantRooms();
   } catch (err) {
     req.log.error({ err }, "Failed to list rooms from Microsoft Graph");
-    res.status(502).json({ error: "Failed to list rooms from Microsoft 365. See server logs for details." });
+    const raw = err instanceof Error ? err.message : String(err);
+    const statusMatch = raw.match(/failed:\s*(\d{3})/);
+    const status = statusMatch ? Number(statusMatch[1]) : null;
+    let hint = "";
+    if (status === 403) {
+      hint =
+        " Your app registration is missing the Place.Read.All application permission, or admin consent has not been granted for it.";
+    } else if (status === 401) {
+      hint = " Microsoft 365 rejected the credentials. Check MS_TENANT_ID, MS_CLIENT_ID, and MS_CLIENT_SECRET.";
+    }
+    res.status(502).json({
+      error: `Failed to list rooms from Microsoft 365${status ? ` (Graph returned ${status})` : ""}.${hint}`,
+      graphStatus: status,
+      graphDetail: raw.slice(0, 500),
+    });
     return;
   }
 
