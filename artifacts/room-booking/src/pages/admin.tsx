@@ -1150,6 +1150,7 @@ function RoomsManager() {
     }
   };
 
+  const m365Configured = m365Status?.status !== "not_configured";
   const m365Connected = m365Status?.status === "connected";
   const isLoadingPreview = syncRooms.isPending && !isApplyingSync && !syncPlan;
 
@@ -1229,9 +1230,17 @@ function RoomsManager() {
               type="button"
               variant="outline"
               onClick={handleStartSync}
-              disabled={!m365Connected || syncRooms.isPending}
+              disabled={!m365Configured || syncRooms.isPending}
               className="gap-2"
-              title={m365Connected ? "Reconcile this room directory with your Microsoft 365 tenant" : "Microsoft 365 is not connected"}
+              title={
+                !m365Configured
+                  ? "Microsoft 365 credentials are not set"
+                  : m365Connected
+                    ? "Reconcile this room directory with your Microsoft 365 tenant"
+                    : m365Status?.message
+                      ? `Microsoft 365 status: ${m365Status.message}. Click to try the sync anyway.`
+                      : "Reconcile this room directory with your Microsoft 365 tenant"
+              }
             >
               {isLoadingPreview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
               Sync from M365
