@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
@@ -1628,21 +1628,22 @@ function BrandingManager() {
   const updateBranding = useUpdateBranding();
 
   const [form, setForm] = useState({ appName: "", primaryColor: "", accentColor1: "", accentColor2: "" });
-  const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isRemovingLogo, setIsRemovingLogo] = useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const MAX_LOGO_BYTES = 2 * 1024 * 1024;
-  const ACCEPTED = "image/png,image/jpeg,image/jpg,image/svg+xml,image/webp";
+  const ACCEPTED_MIMES = new Set(["image/png", "image/jpeg", "image/jpg", "image/svg+xml", "image/webp"]);
+  const ACCEPTED_EXTS = /\.(png|jpe?g|svg|webp)$/i;
+  const ACCEPT_ATTR = "image/png,image/jpeg,image/jpg,image/svg+xml,image/webp,.png,.jpg,.jpeg,.svg,.webp";
 
-  async function handleLogoUpload() {
-    if (!logoFile) return;
+  async function handleLogoUpload(file: File) {
     setLogoError(null);
     setIsUploadingLogo(true);
     try {
       const fd = new FormData();
-      fd.append("logo", logoFile);
+      fd.append("logo", file);
       const token = localStorage.getItem("token");
       const res = await fetch("/api/admin/branding/logo", {
         method: "POST",
@@ -1654,7 +1655,6 @@ function BrandingManager() {
         throw new Error(body.error || `Upload failed (${res.status})`);
       }
       await qc.invalidateQueries();
-      setLogoFile(null);
       toast.success("Logo uploaded");
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to upload logo";
@@ -1662,6 +1662,7 @@ function BrandingManager() {
       toast.error(msg);
     } finally {
       setIsUploadingLogo(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
@@ -1692,23 +1693,19 @@ function BrandingManager() {
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     setLogoError(null);
     const file = e.target.files?.[0] ?? null;
-    if (!file) {
-      setLogoFile(null);
-      return;
-    }
-    if (!ACCEPTED.split(",").includes(file.type)) {
-      setLogoError("Unsupported file type. Use PNG, JPEG, SVG, or WebP.");
-      setLogoFile(null);
+    if (!file) return;
+    const typeOk = ACCEPTED_MIMES.has(file.type) || (file.type === "" && ACCEPTED_EXTS.test(file.name));
+    if (!typeOk) {
+      setLogoError(`Unsupported file type${file.type ? ` (${file.type})` : ""}. Use PNG, JPEG, SVG, or WebP.`);
       e.target.value = "";
       return;
     }
     if (file.size > MAX_LOGO_BYTES) {
       setLogoError(`File is too large. Maximum size is ${Math.round(MAX_LOGO_BYTES / 1024 / 1024)} MB.`);
-      setLogoFile(null);
       e.target.value = "";
       return;
     }
-    setLogoFile(file);
+    void handleLogoUpload(file);
   }
 
   useEffect(() => {
@@ -1758,27 +1755,23 @@ function BrandingManager() {
                 )}
               </div>
               <div className="flex-1 space-y-2">
-                <Input
-                  type="file"
-                  accept={ACCEPTED}
-                  onChange={handleFileChange}
-                  disabled={isUploadingLogo || isRemovingLogo}
-                />
-                <p className="text-xs text-muted-foreground">
-                  PNG, JPEG, SVG, or WebP. Max {Math.round(MAX_LOGO_BYTES / 1024 / 1024)} MB. Shown next to the app name in the header.
-                </p>
-                {logoError && (
-                  <p className="text-xs text-destructive">{logoError}</p>
-                )}
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 items-center">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={ACCEPT_ATTR}
+                    onChange={handleFileChange}
+                    disabled={isUploadingLogo || isRemovingLogo}
+                    className="hidden"
+                  />
                   <Button
                     type="button"
                     size="sm"
-                    onClick={handleLogoUpload}
-                    disabled={!logoFile || isUploadingLogo || isRemovingLogo}
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isUploadingLogo || isRemovingLogo}
                   >
                     {isUploadingLogo ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
-                    Upload logo
+                    {branding?.logoUrl ? "Replace logo" : "Choose logo"}
                   </Button>
                   {branding?.logoUrl && (
                     <Button
@@ -1793,6 +1786,12 @@ function BrandingManager() {
                     </Button>
                   )}
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  PNG, JPEG, SVG, or WebP. Max {Math.round(MAX_LOGO_BYTES / 1024 / 1024)} MB. Uploads immediately when you pick a file.
+                </p>
+                {logoError && (
+                  <p className="text-xs text-destructive">{logoError}</p>
+                )}
               </div>
             </div>
           </div>
