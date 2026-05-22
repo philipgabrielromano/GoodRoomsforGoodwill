@@ -67,6 +67,7 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown } from "lucide-react";
 import { toast } from "sonner";
+import { expandHexForPicker, hexToHslString, hslStringToHex, isValidHex } from "@/lib/color";
 
 function M365StatusBadge() {
   const { data, isLoading } = useGetAdminM365Status();
@@ -1627,7 +1628,8 @@ function BrandingManager() {
   const { data: branding, isLoading } = useGetBranding();
   const updateBranding = useUpdateBranding();
 
-  const [form, setForm] = useState({ appName: "", primaryColor: "", accentColor1: "", accentColor2: "", backgroundColor: "" });
+  const [form, setForm] = useState({ appName: "", primaryColor: "#3b82f6", accentColor1: "#22c55e", accentColor2: "#f59e0b", backgroundColor: "#f7f5f0" });
+  const [colorErrors, setColorErrors] = useState<Partial<Record<"primaryColor" | "accentColor1" | "accentColor2" | "backgroundColor", string>>>({});
   const [logoError, setLogoError] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isRemovingLogo, setIsRemovingLogo] = useState(false);
@@ -1712,24 +1714,86 @@ function BrandingManager() {
     if (branding) {
       setForm({
         appName: branding.appName ?? "",
-        primaryColor: branding.primaryColor ?? "",
-        accentColor1: branding.accentColor1 ?? "",
-        accentColor2: branding.accentColor2 ?? "",
-        backgroundColor: branding.backgroundColor ?? "",
+        primaryColor: hslStringToHex(branding.primaryColor) ?? "#3b82f6",
+        accentColor1: hslStringToHex(branding.accentColor1) ?? "#22c55e",
+        accentColor2: hslStringToHex(branding.accentColor2) ?? "#f59e0b",
+        backgroundColor: hslStringToHex(branding.backgroundColor) ?? "#f7f5f0",
       });
     }
   }, [branding]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const fields = ["primaryColor", "accentColor1", "accentColor2", "backgroundColor"] as const;
+    const errors: typeof colorErrors = {};
+    const hslPayload: Record<string, string> = {};
+    for (const key of fields) {
+      const hex = form[key];
+      if (!isValidHex(hex)) {
+        errors[key] = "Enter a HEX color like #FA7517 or #fa7";
+        continue;
+      }
+      const hsl = hexToHslString(hex);
+      if (!hsl) {
+        errors[key] = "Couldn't read that color — try a value like #FA7517";
+        continue;
+      }
+      hslPayload[key] = hsl;
+    }
+    setColorErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      toast.error("Fix the highlighted color values before saving");
+      return;
+    }
     try {
-      await updateBranding.mutateAsync({ data: form });
+      await updateBranding.mutateAsync({ data: { appName: form.appName, ...hslPayload } });
       toast.success("Branding updated — reloading to apply new colors");
       setTimeout(() => window.location.reload(), 800);
     } catch {
       toast.error("Failed to update branding");
     }
   };
+
+  function renderColorField(
+    key: "primaryColor" | "accentColor1" | "accentColor2" | "backgroundColor",
+    label: string,
+    helper?: string,
+  ) {
+    const value = form[key];
+    const swatchValue = expandHexForPicker(value) ?? "#000000";
+    const error = colorErrors[key];
+    return (
+      <div className="space-y-2">
+        <Label htmlFor={key}>{label}</Label>
+        <div className="flex items-center gap-2">
+          <input
+            type="color"
+            aria-label={`${label} color picker`}
+            value={swatchValue}
+            onChange={e => {
+              const hex = e.target.value;
+              setForm(f => ({ ...f, [key]: hex }));
+              setColorErrors(prev => ({ ...prev, [key]: undefined }));
+            }}
+            className="h-9 w-12 shrink-0 cursor-pointer rounded border bg-transparent p-0.5"
+          />
+          <Input
+            id={key}
+            placeholder="#FA7517"
+            value={value}
+            onChange={e => {
+              const v = e.target.value;
+              setForm(f => ({ ...f, [key]: v }));
+              setColorErrors(prev => ({ ...prev, [key]: v && !isValidHex(v) ? "Enter a HEX color like #FA7517 or #fa7" : undefined }));
+            }}
+            aria-invalid={!!error}
+          />
+        </div>
+        {helper && !error && <p className="text-xs text-muted-foreground">{helper}</p>}
+        {error && <p className="text-xs text-destructive">{error}</p>}
+      </div>
+    );
+  }
 
   if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
 
@@ -1738,7 +1802,7 @@ function BrandingManager() {
       <form onSubmit={handleSubmit}>
         <CardHeader>
           <CardTitle>Platform Branding</CardTitle>
-          <CardDescription>Customize the look and feel. Colors use space-separated HSL values (e.g. "221 83% 53%").</CardDescription>
+          <CardDescription>Customize the look and feel. Pick colors with the swatch or paste a HEX value (e.g. #FA7517).</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">
@@ -1800,23 +1864,10 @@ function BrandingManager() {
             <Label htmlFor="appName">Application Name</Label>
             <Input id="appName" value={form.appName} onChange={e => setForm(f => ({ ...f, appName: e.target.value }))} />
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="primaryColor">Primary Color (HSL)</Label>
-            <Input id="primaryColor" placeholder="221 83% 53%" value={form.primaryColor} onChange={e => setForm(f => ({ ...f, primaryColor: e.target.value }))} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="accentColor1">Accent Color 1 (HSL)</Label>
-            <Input id="accentColor1" placeholder="45 100% 50%" value={form.accentColor1} onChange={e => setForm(f => ({ ...f, accentColor1: e.target.value }))} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="accentColor2">Accent Color 2 (HSL)</Label>
-            <Input id="accentColor2" placeholder="160 60% 45%" value={form.accentColor2} onChange={e => setForm(f => ({ ...f, accentColor2: e.target.value }))} />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="backgroundColor">Background Color (HSL)</Label>
-            <Input id="backgroundColor" placeholder="40 20% 97%" value={form.backgroundColor} onChange={e => setForm(f => ({ ...f, backgroundColor: e.target.value }))} />
-            <p className="text-xs text-muted-foreground">Page background. Use a very light HSL (e.g. "40 20% 97%") to keep text readable.</p>
-          </div>
+          {renderColorField("primaryColor", "Primary Color")}
+          {renderColorField("accentColor1", "Accent Color 1")}
+          {renderColorField("accentColor2", "Accent Color 2")}
+          {renderColorField("backgroundColor", "Background Color", "Page background. Pick a very light shade to keep text readable.")}
         </CardContent>
         <CardContent>
           <Button type="submit" disabled={updateBranding.isPending}>
