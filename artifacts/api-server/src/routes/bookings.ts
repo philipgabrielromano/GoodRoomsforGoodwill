@@ -253,6 +253,67 @@ async function sendBookingRescheduledNotification(
   }
 }
 
+async function sendBookingCancelledByAdminNotification(
+  booking: typeof bookingsTable.$inferSelect,
+  roomName: string,
+  admin: { name: string; email: string },
+): Promise<void> {
+  const subject = `[Room Booking] Your booking was cancelled — ${booking.title}`;
+  const lines: string[] = [
+    `Hi ${booking.bookedByName},`,
+    "",
+    `An administrator (${admin.name} <${admin.email}>) has cancelled your booking "${booking.title}".`,
+    "",
+    "Original details:",
+    `  Room: ${roomName}`,
+    `  Start: ${booking.startAt.toISOString()}`,
+    `  End: ${booking.endAt.toISOString()}`,
+    "",
+    "If you have questions, please reply to this email or contact the administrator.",
+  ];
+  await sendNotificationEmail(booking.bookedByName, booking.bookedByEmail, subject, lines.join("\n"));
+}
+
+async function sendBookingSeriesCancelledByAdminNotification(
+  seriesBookings: Array<typeof bookingsTable.$inferSelect>,
+  roomMap: Map<number, typeof roomsTable.$inferSelect>,
+  admin: { name: string; email: string },
+): Promise<void> {
+  // Group cancelled occurrences per booker (a series belongs to one booker,
+  // but we defensively partition by email in case the series spans bookers).
+  const byBooker = new Map<string, { name: string; email: string; rows: typeof seriesBookings }>();
+  for (const b of seriesBookings) {
+    const key = b.bookedByEmail.toLowerCase();
+    if (key === admin.email.toLowerCase()) continue;
+    const existing = byBooker.get(key);
+    if (existing) {
+      existing.rows.push(b);
+    } else {
+      byBooker.set(key, { name: b.bookedByName, email: b.bookedByEmail, rows: [b] });
+    }
+  }
+
+  for (const { name, email, rows } of byBooker.values()) {
+    const sorted = [...rows].sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+    const title = sorted[0].title;
+    const subject = `[Room Booking] Your recurring booking was cancelled — ${title}`;
+    const lines: string[] = [
+      `Hi ${name},`,
+      "",
+      `An administrator (${admin.name} <${admin.email}>) has cancelled ${sorted.length} upcoming occurrence${sorted.length === 1 ? "" : "s"} of your recurring booking "${title}".`,
+      "",
+      "Cancelled occurrences:",
+    ];
+    for (const b of sorted) {
+      const roomName = roomMap.get(b.roomId)?.displayName ?? "Unknown Room";
+      lines.push(`  ${roomName}: ${b.startAt.toISOString()} → ${b.endAt.toISOString()}`);
+    }
+    lines.push("");
+    lines.push("If you have questions, please reply to this email or contact the administrator.");
+    await sendNotificationEmail(name, email, subject, lines.join("\n"));
+  }
+}
+
 function generateOccurrences(
   start: Date,
   end: Date,
@@ -2018,6 +2079,12 @@ router.delete("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
 
   if (room) {
     sendBookingNotifications(booking, room.displayName, "cancelled").catch(() => {});
+    if (booking.bookedByEmail !== user.email) {
+      sendBookingCancelledByAdminNotification(booking, room.displayName, {
+        name: user.name,
+        email: user.email,
+      }).catch(() => {});
+    }
   }
 
   req.log.info({ bookingId: booking.id, userId: user.id }, "Booking deleted");
@@ -2095,6 +2162,13 @@ router.delete("/bookings/:id/series", requireAuth, async (req, res): Promise<voi
         }
       }
     }
+  }
+
+  if (booking.bookedByEmail !== user.email) {
+    sendBookingSeriesCancelledByAdminNotification(seriesBookings, seriesRoomMap, {
+      name: user.name,
+      email: user.email,
+    }).catch(() => {});
   }
 
   req.log.info(
