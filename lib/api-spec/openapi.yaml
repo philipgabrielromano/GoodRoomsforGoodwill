@@ -661,6 +661,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/M365Status"
 
+  /admin/branding/logo/reconcile:
+    post:
+      operationId: reconcileBrandingLogos
+      tags: [admin]
+      summary: Delete orphaned logo files in object storage
+      description: Scans the branding/ prefix in object storage and deletes any logo file that is not referenced by the current branding row. Useful for cleaning up files left behind when a previous best-effort delete on upload failed.
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Reconciliation result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconcileBrandingLogosResult"
+
   /admin/graph-failures:
     get:
       operationId: listAdminGraphFailures
@@ -1264,6 +1280,22 @@ components:
           type: integer
         maxBookingMinutes:
           type: integer
+
+    ReconcileBrandingLogosResult:
+      type: object
+      required: [scanned, removed, removedKeys]
+      properties:
+        scanned:
+          type: integer
+          description: Number of logo objects found under the branding/ prefix
+        removed:
+          type: integer
+          description: Number of orphan logo objects deleted
+        removedKeys:
+          type: array
+          items:
+            type: string
+          description: Object keys (relative to the branding/ prefix) that were deleted
 
     GraphFailureLog:
       type: object

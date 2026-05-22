@@ -40,6 +40,7 @@ import type {
   LocalUser,
   M365Status,
   MsTokenInput,
+  ReconcileBrandingLogosResult,
   Room,
   RoomAvailability,
   RoomInput,
@@ -2518,6 +2519,77 @@ export function useGetAdminM365Status<TData = Awaited<ReturnType<typeof getAdmin
 
 
 
+
+export const getReconcileBrandingLogosUrl = () => {
+
+
+
+
+  return `/api/admin/branding/logo/reconcile`
+}
+
+/**
+ * Scans the branding/ prefix in object storage and deletes any logo file that is not referenced by the current branding row. Useful for cleaning up files left behind when a previous best-effort delete on upload failed.
+ * @summary Delete orphaned logo files in object storage
+ */
+export const reconcileBrandingLogos = async ( options?: RequestInit): Promise<ReconcileBrandingLogosResult> => {
+
+  return customFetch<ReconcileBrandingLogosResult>(getReconcileBrandingLogosUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getReconcileBrandingLogosMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcileBrandingLogos>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof reconcileBrandingLogos>>, TError,void, TContext> => {
+
+const mutationKey = ['reconcileBrandingLogos'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof reconcileBrandingLogos>>, void> = () => {
+
+
+          return  reconcileBrandingLogos(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReconcileBrandingLogosMutationResult = NonNullable<Awaited<ReturnType<typeof reconcileBrandingLogos>>>
+
+    export type ReconcileBrandingLogosMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Delete orphaned logo files in object storage
+ */
+export const useReconcileBrandingLogos = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reconcileBrandingLogos>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof reconcileBrandingLogos>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getReconcileBrandingLogosMutationOptions(options));
+    }
 
 export const getListAdminGraphFailuresUrl = () => {
 

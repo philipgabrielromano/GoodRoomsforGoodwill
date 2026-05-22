@@ -33,6 +33,7 @@ export * from './localUser';
 export * from './m365Status';
 export * from './m365StatusStatus';
 export * from './msTokenInput';
+export * from './reconcileBrandingLogosResult';
 export * from './room';
 export * from './roomAvailability';
 export * from './roomAvailabilityConflictsItem';

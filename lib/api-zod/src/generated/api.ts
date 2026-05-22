@@ -627,6 +627,17 @@ export const GetAdminM365StatusResponse = zod.object({
 
 
 /**
+ * Scans the branding/ prefix in object storage and deletes any logo file that is not referenced by the current branding row. Useful for cleaning up files left behind when a previous best-effort delete on upload failed.
+ * @summary Delete orphaned logo files in object storage
+ */
+export const ReconcileBrandingLogosResponse = zod.object({
+  "scanned": zod.number().describe('Number of logo objects found under the branding\/ prefix'),
+  "removed": zod.number().describe('Number of orphan logo objects deleted'),
+  "removedKeys": zod.array(zod.string()).describe('Object keys (relative to the branding\/ prefix) that were deleted')
+})
+
+
+/**
  * Returns recent Graph API failures recorded when creating, updating, or deleting room calendar events. Entries older than 30 days are pruned automatically.
  * @summary List recent Microsoft 365 calendar sync failures
  */

@@ -351,6 +351,15 @@ export interface GlobalSettingsUpdate {
   maxBookingMinutes?: number;
 }
 
+export interface ReconcileBrandingLogosResult {
+  /** Number of logo objects found under the branding/ prefix */
+  scanned: number;
+  /** Number of orphan logo objects deleted */
+  removed: number;
+  /** Object keys (relative to the branding/ prefix) that were deleted */
+  removedKeys: string[];
+}
+
 export interface GraphFailureLog {
   id: number;
   /** e.g. "create", "update", "delete" */

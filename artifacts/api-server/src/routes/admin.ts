@@ -22,6 +22,7 @@ import {
   ListAdminBookingsResponse,
   CancelAdminSeriesParams,
   ListAdminGraphFailuresResponse,
+  ReconcileBrandingLogosResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin } from "../middlewares/auth";
 import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
@@ -471,6 +472,69 @@ router.delete("/admin/branding/logo", requireAuth, requireAdmin, async (_req, re
     accentColor2: updated.accentColor2,
     logoUrl: updated.logoUrl ?? null,
   }));
+});
+
+// POST /admin/branding/logo/reconcile — delete orphan logo files in object storage
+router.post("/admin/branding/logo/reconcile", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  let bucketName: string;
+  let prefix: string;
+  try {
+    ({ bucketName, prefix } = getBrandingBucketAndPrefix());
+  } catch (err) {
+    req.log?.error({ err }, "Branding storage not configured");
+    res.status(500).json({ error: "Object storage is not configured." });
+    return;
+  }
+
+  const [branding] = await db.select().from(brandingTable).limit(1);
+  let currentFilename: string | null = null;
+  if (branding?.logoUrl) {
+    const match = branding.logoUrl.match(/\/api\/admin\/branding\/logo\/([^/?#]+)$/);
+    if (match) currentFilename = match[1];
+  }
+
+  let files: { name: string }[];
+  try {
+    const [rawFiles] = await objectStorageClient
+      .bucket(bucketName)
+      .getFiles({ prefix: `${prefix}/` });
+    files = rawFiles.map((f) => ({ name: f.name }));
+  } catch (err) {
+    req.log?.error({ err }, "Failed to list branding objects");
+    res.status(500).json({ error: "Failed to list branding objects." });
+    return;
+  }
+
+  const removedKeys: string[] = [];
+  for (const f of files) {
+    const filename = f.name.slice(prefix.length + 1);
+    if (!filename || filename.includes("/")) continue; // skip nested or the prefix itself
+    if (currentFilename && filename === currentFilename) continue;
+    try {
+      await objectStorageClient.bucket(bucketName).file(f.name).delete({ ignoreNotFound: true });
+      removedKeys.push(filename);
+    } catch (err) {
+      req.log?.warn({ err, object: f.name }, "Failed to delete orphan branding object");
+    }
+  }
+
+  const eligible = files.filter((f) => {
+    const filename = f.name.slice(prefix.length + 1);
+    return filename && !filename.includes("/");
+  });
+
+  req.log?.info(
+    { scanned: eligible.length, removed: removedKeys.length, removedKeys, currentFilename },
+    "Reconciled branding logo storage",
+  );
+
+  res.json(
+    ReconcileBrandingLogosResponse.parse({
+      scanned: eligible.length,
+      removed: removedKeys.length,
+      removedKeys,
+    }),
+  );
 });
 
 // GET /admin/branding/logo/:filename — public (served to all viewers, including unauthenticated)
