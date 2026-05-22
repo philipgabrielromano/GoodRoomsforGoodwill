@@ -23,19 +23,19 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-background">
       <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container flex h-16 items-center justify-between mx-auto px-4 md:px-6">
+        <div className="container flex h-20 items-center justify-between mx-auto px-4 md:px-6">
           <div className="flex items-center gap-6">
-            <Link href="/" className="flex items-center gap-2 transition-opacity hover:opacity-80">
+            <Link href="/" className="flex items-center gap-3 transition-opacity hover:opacity-80">
               {logoUrl ? (
                 <img
                   src={logoUrl}
                   alt={`${appName} logo`}
-                  className="h-8 w-8 rounded-md object-contain bg-background"
+                  className="h-14 max-w-[200px] w-auto object-contain"
                 />
               ) : (
                 <span
                   aria-hidden="true"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground text-xs font-bold tracking-tight"
+                  className="inline-flex h-12 w-12 items-center justify-center rounded-md bg-primary text-primary-foreground text-sm font-bold tracking-tight"
                 >
                   {initials}
                 </span>
