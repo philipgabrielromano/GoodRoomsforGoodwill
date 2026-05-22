@@ -476,6 +476,29 @@ export const CreateAdminRoomBody = zod.object({
 
 
 /**
+ * Calls the Microsoft Graph Places API to list all room mailboxes in the tenant, then creates a local room for each one that doesn't already exist (matched by mailbox address). Existing rooms are left untouched.
+ * @summary Auto-discover and import room mailboxes from Microsoft 365
+ */
+export const ImportRoomsFromM365Response = zod.object({
+  "imported": zod.number().describe('Number of new rooms created in this run'),
+  "skipped": zod.number().describe('Number of rooms that already existed and were left untouched'),
+  "total": zod.number().describe('Total number of room mailboxes discovered in the tenant'),
+  "rooms": zod.array(zod.object({
+  "id": zod.number(),
+  "displayName": zod.string(),
+  "mailboxAddress": zod.string(),
+  "capacity": zod.number(),
+  "bufferMinutes": zod.number().describe('Minutes of buffer time after each booking'),
+  "active": zod.boolean(),
+  "floor": zod.string().nullish(),
+  "building": zod.string().nullish(),
+  "description": zod.string().nullish(),
+  "setupOptions": zod.array(zod.string())
+})).describe('Newly imported rooms')
+})
+
+
+/**
  * @summary Update a room
  */
 export const UpdateAdminRoomParams = zod.object({

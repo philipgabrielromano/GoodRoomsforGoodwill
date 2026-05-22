@@ -37,6 +37,7 @@ import type {
   GlobalSettingsUpdate,
   GraphFailureLog,
   HealthStatus,
+  ImportRoomsFromM365Result,
   ListAdminGraphFailuresParams,
   LocalUser,
   M365Status,
@@ -1786,6 +1787,77 @@ export const useCreateAdminRoom = <TError = ErrorType<unknown>,
         TContext
       > => {
       return useMutation(getCreateAdminRoomMutationOptions(options));
+    }
+
+export const getImportRoomsFromM365Url = () => {
+
+
+
+
+  return `/api/admin/rooms/import-from-m365`
+}
+
+/**
+ * Calls the Microsoft Graph Places API to list all room mailboxes in the tenant, then creates a local room for each one that doesn't already exist (matched by mailbox address). Existing rooms are left untouched.
+ * @summary Auto-discover and import room mailboxes from Microsoft 365
+ */
+export const importRoomsFromM365 = async ( options?: RequestInit): Promise<ImportRoomsFromM365Result> => {
+
+  return customFetch<ImportRoomsFromM365Result>(getImportRoomsFromM365Url(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getImportRoomsFromM365MutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importRoomsFromM365>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof importRoomsFromM365>>, TError,void, TContext> => {
+
+const mutationKey = ['importRoomsFromM365'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof importRoomsFromM365>>, void> = () => {
+
+
+          return  importRoomsFromM365(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ImportRoomsFromM365MutationResult = NonNullable<Awaited<ReturnType<typeof importRoomsFromM365>>>
+
+    export type ImportRoomsFromM365MutationError = ErrorType<void>
+
+    /**
+ * @summary Auto-discover and import room mailboxes from Microsoft 365
+ */
+export const useImportRoomsFromM365 = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof importRoomsFromM365>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof importRoomsFromM365>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getImportRoomsFromM365MutationOptions(options));
     }
 
 export const getUpdateAdminRoomUrl = (id: number,) => {

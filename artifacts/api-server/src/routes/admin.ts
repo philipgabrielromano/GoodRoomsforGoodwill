@@ -30,7 +30,7 @@ import {
   ReconcileBrandingLogosResponse,
 } from "@workspace/api-zod";
 import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth";
-import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent } from "../lib/graph";
+import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent, listTenantRooms } from "../lib/graph";
 import { objectStorageClient } from "../lib/objectStorage";
 import multer from "multer";
 import { randomUUID } from "crypto";
@@ -126,6 +126,67 @@ router.get("/admin/rooms/verify-mailbox", requireAuth, requireAdmin, async (req,
   } else {
     res.json({ verified: false, message: "Address not found in Microsoft Places directory" });
   }
+});
+
+// POST /admin/rooms/import-from-m365 — Auto-discover room mailboxes from M365
+router.post("/admin/rooms/import-from-m365", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  if (!isGraphConfigured()) {
+    res.status(503).json({ error: "Microsoft 365 is not configured. Set MS_TENANT_ID, MS_CLIENT_ID, and MS_CLIENT_SECRET." });
+    return;
+  }
+
+  let places;
+  try {
+    places = await listTenantRooms();
+  } catch (err) {
+    req.log.error({ err }, "Failed to list rooms from Microsoft Graph");
+    res.status(502).json({ error: "Failed to list rooms from Microsoft 365. See server logs for details." });
+    return;
+  }
+
+  const total = places.length;
+  if (total === 0) {
+    res.json({ imported: 0, skipped: 0, total: 0, rooms: [] });
+    return;
+  }
+
+  const existing = await db.select().from(roomsTable);
+  const existingByAddress = new Map<string, true>();
+  for (const r of existing) existingByAddress.set(r.mailboxAddress.toLowerCase(), true);
+
+  const toInsert = places
+    .filter(p => !existingByAddress.has(p.emailAddress.toLowerCase()))
+    .map(p => ({
+      displayName: p.displayName || p.emailAddress,
+      mailboxAddress: p.emailAddress,
+      capacity: p.capacity && p.capacity > 0 ? p.capacity : 10,
+      bufferMinutes: 15,
+      active: true,
+      setupOptions: ["boardroom", "classroom", "u-shape", "theatre"],
+    }));
+
+  let inserted: typeof roomsTable.$inferSelect[] = [];
+  if (toInsert.length > 0) {
+    try {
+      inserted = await db
+        .insert(roomsTable)
+        .values(toInsert)
+        .onConflictDoNothing({ target: roomsTable.mailboxAddress })
+        .returning();
+    } catch (err) {
+      req.log.error({ err }, "Failed to insert imported rooms");
+      res.status(500).json({ error: "Failed to save imported rooms. Please try again." });
+      return;
+    }
+  }
+
+  req.log.info({ imported: inserted.length, skipped: total - inserted.length, total }, "Imported rooms from M365");
+  res.json({
+    imported: inserted.length,
+    skipped: total - inserted.length,
+    total,
+    rooms: inserted.map(formatRoom),
+  });
 });
 
 // GET /admin/rooms

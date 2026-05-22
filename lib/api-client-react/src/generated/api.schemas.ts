@@ -105,6 +105,17 @@ export interface RoomUpdate {
   setupOptions?: string[];
 }
 
+export interface ImportRoomsFromM365Result {
+  /** Number of new rooms created in this run */
+  imported: number;
+  /** Number of rooms that already existed and were left untouched */
+  skipped: number;
+  /** Total number of room mailboxes discovered in the tenant */
+  total: number;
+  /** Newly imported rooms */
+  rooms: Room[];
+}
+
 export interface TimeSlot {
   start: string;
   end: string;

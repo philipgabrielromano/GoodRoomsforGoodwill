@@ -98,6 +98,71 @@ export async function verifyRoomMailbox(
   }
 }
 
+export interface GraphPlacesPage {
+  value: GraphPlace[];
+  "@odata.nextLink"?: string;
+}
+
+/**
+ * List all room mailboxes ("places of type room") in the tenant.
+ * Pages through results automatically. Returns empty array if not configured.
+ */
+export async function listTenantRooms(): Promise<GraphPlace[]> {
+  if (!isConfigured()) {
+    logger.warn("M365 not configured — cannot list tenant rooms");
+    return [];
+  }
+
+  const all: GraphPlace[] = [];
+  let nextPath: string | null = `/places/microsoft.graph.room?$top=100`;
+  const seenAddresses = new Set<string>();
+  const seenNextLinks = new Set<string>();
+  const MAX_PAGES = 100;
+  const MAX_ROOMS = 5000;
+
+  for (let page = 0; page < MAX_PAGES && nextPath; page++) {
+    let url: string;
+    if (nextPath.startsWith("http")) {
+      let parsed: URL;
+      try {
+        parsed = new URL(nextPath);
+      } catch {
+        throw new Error("Graph API returned an invalid nextLink URL");
+      }
+      if (parsed.protocol !== "https:" || parsed.host !== "graph.microsoft.com") {
+        throw new Error(`Refusing to follow Graph nextLink to untrusted host: ${parsed.host}`);
+      }
+      url = parsed.toString();
+    } else {
+      url = `https://graph.microsoft.com/v1.0${nextPath}`;
+    }
+
+    if (seenNextLinks.has(url)) break;
+    seenNextLinks.add(url);
+
+    const token = await getToken();
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Graph API list rooms failed: ${response.status} ${text}`);
+    }
+    const body = (await response.json()) as GraphPlacesPage;
+    for (const p of body.value ?? []) {
+      if (!p.emailAddress) continue;
+      const key = p.emailAddress.toLowerCase();
+      if (seenAddresses.has(key)) continue;
+      seenAddresses.add(key);
+      all.push(p);
+    }
+    nextPath = body["@odata.nextLink"] ?? null;
+    if (all.length >= MAX_ROOMS) break;
+  }
+  return all;
+}
+
 /**
  * Get calendar events for a room mailbox between start and end (UTC ISO strings).
  */

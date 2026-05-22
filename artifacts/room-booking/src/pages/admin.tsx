@@ -23,6 +23,7 @@ import {
   useCreateAdminRoom,
   useUpdateAdminRoom,
   useDeleteAdminRoom,
+  useImportRoomsFromM365,
   useCreateAdminContact,
   useDeleteAdminContact,
   getListAdminRoomsQueryKey,
@@ -52,7 +53,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download } from "lucide-react";
 import { toast } from "sonner";
 
 function M365StatusBadge() {
@@ -1029,14 +1030,39 @@ function toggleSetupOption(current: string[], option: string): string[] {
 function RoomsManager() {
   const qc = useQueryClient();
   const { data: rooms, isLoading } = useListAdminRooms();
+  const { data: m365Status } = useGetAdminM365Status();
   const createRoom = useCreateAdminRoom();
   const updateRoom = useUpdateAdminRoom();
   const deleteRoom = useDeleteAdminRoom();
+  const importRooms = useImportRoomsFromM365();
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<Room | null>(null);
   const [form, setForm] = useState<RoomFormData>(emptyRoomForm());
   const [deleteTarget, setDeleteTarget] = useState<Room | null>(null);
+  const [importConfirmOpen, setImportConfirmOpen] = useState(false);
+
+  const handleImportFromM365 = async () => {
+    setImportConfirmOpen(false);
+    try {
+      const result = await importRooms.mutateAsync();
+      if (result.imported === 0 && result.total === 0) {
+        toast.info("No room mailboxes found in your Microsoft 365 tenant.");
+      } else if (result.imported === 0) {
+        toast.info(`All ${result.total} M365 rooms already exist locally. Nothing to import.`);
+      } else {
+        toast.success(`Imported ${result.imported} room${result.imported !== 1 ? "s" : ""} from Microsoft 365.`, {
+          description: result.skipped > 0 ? `${result.skipped} existing room${result.skipped !== 1 ? "s" : ""} were left untouched.` : undefined,
+        });
+      }
+      invalidate();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to import rooms from Microsoft 365";
+      toast.error(message, { duration: 10000 });
+    }
+  };
+
+  const m365Connected = m365Status?.status === "connected";
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: getListAdminRoomsQueryKey() });
@@ -1109,7 +1135,20 @@ function RoomsManager() {
             <CardTitle>Spaces Directory</CardTitle>
             <CardDescription>Manage bookable rooms across your organization.</CardDescription>
           </div>
-          <Button onClick={openAdd} className="gap-2"><Plus className="h-4 w-4" /> Add Space</Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setImportConfirmOpen(true)}
+              disabled={!m365Connected || importRooms.isPending}
+              className="gap-2"
+              title={m365Connected ? "Auto-discover room mailboxes from your Microsoft 365 tenant" : "Microsoft 365 is not connected"}
+            >
+              {importRooms.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              Import from M365
+            </Button>
+            <Button onClick={openAdd} className="gap-2"><Plus className="h-4 w-4" /> Add Space</Button>
+          </div>
         </CardHeader>
         <CardContent>
           {rooms?.length === 0 ? (
@@ -1229,6 +1268,23 @@ function RoomsManager() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={importConfirmOpen} onOpenChange={setImportConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Import rooms from Microsoft 365?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will fetch every room mailbox registered in your Microsoft 365 tenant and create a local entry for each one that doesn't already exist. Existing rooms (matched by mailbox address) will be left untouched. Newly imported rooms will be active with a 15-minute buffer and the default setup options — you can edit them afterwards.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={handleImportFromM365}>
+              Import Rooms
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={!!deleteTarget} onOpenChange={open => !open && setDeleteTarget(null)}>
         <AlertDialogContent>

@@ -483,6 +483,26 @@ paths:
               schema:
                 $ref: "#/components/schemas/Room"
 
+  /admin/rooms/import-from-m365:
+    post:
+      operationId: importRoomsFromM365
+      tags: [admin]
+      summary: Auto-discover and import room mailboxes from Microsoft 365
+      description: Calls the Microsoft Graph Places API to list all room mailboxes in the tenant, then creates a local room for each one that doesn't already exist (matched by mailbox address). Existing rooms are left untouched.
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Import result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportRoomsFromM365Result"
+        "502":
+          description: Microsoft Graph request failed
+        "503":
+          description: Microsoft 365 is not configured
+
   /admin/rooms/{id}:
     put:
       operationId: updateAdminRoom
@@ -985,6 +1005,25 @@ components:
           type: array
           items:
             type: string
+
+    ImportRoomsFromM365Result:
+      type: object
+      required: [imported, skipped, total, rooms]
+      properties:
+        imported:
+          type: integer
+          description: Number of new rooms created in this run
+        skipped:
+          type: integer
+          description: Number of rooms that already existed and were left untouched
+        total:
+          type: integer
+          description: Total number of room mailboxes discovered in the tenant
+        rooms:
+          type: array
+          description: Newly imported rooms
+          items:
+            $ref: "#/components/schemas/Room"
 
     TimeSlot:
       type: object

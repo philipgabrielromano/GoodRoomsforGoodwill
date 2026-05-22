@@ -29,6 +29,7 @@ export * from './globalSettings';
 export * from './globalSettingsUpdate';
 export * from './graphFailureLog';
 export * from './healthStatus';
+export * from './importRoomsFromM365Result';
 export * from './listAdminGraphFailuresOperation';
 export * from './listAdminGraphFailuresParams';
 export * from './localUser';
