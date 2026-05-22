@@ -11,6 +11,7 @@ export interface BrandingUpdate {
   primaryColor?: string;
   accentColor1?: string;
   accentColor2?: string;
+  backgroundColor?: string;
   /** @nullable */
   logoUrl?: string | null;
 }

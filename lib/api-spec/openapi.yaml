@@ -1521,7 +1521,7 @@ components:
 
     Branding:
       type: object
-      required: [appName, primaryColor, accentColor1, accentColor2]
+      required: [appName, primaryColor, accentColor1, accentColor2, backgroundColor]
       properties:
         appName:
           type: string
@@ -1532,6 +1532,9 @@ components:
           type: string
         accentColor2:
           type: string
+        backgroundColor:
+          type: string
+          description: Page background, HSL string like "40 20% 97%"
         logoUrl:
           type: ["string", "null"]
 
@@ -1545,6 +1548,8 @@ components:
         accentColor1:
           type: string
         accentColor2:
+          type: string
+        backgroundColor:
           type: string
         logoUrl:
           type: ["string", "null"]

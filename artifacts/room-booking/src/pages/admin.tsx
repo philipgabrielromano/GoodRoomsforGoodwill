@@ -1627,7 +1627,7 @@ function BrandingManager() {
   const { data: branding, isLoading } = useGetBranding();
   const updateBranding = useUpdateBranding();
 
-  const [form, setForm] = useState({ appName: "", primaryColor: "", accentColor1: "", accentColor2: "" });
+  const [form, setForm] = useState({ appName: "", primaryColor: "", accentColor1: "", accentColor2: "", backgroundColor: "" });
   const [logoError, setLogoError] = useState<string | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isRemovingLogo, setIsRemovingLogo] = useState(false);
@@ -1715,6 +1715,7 @@ function BrandingManager() {
         primaryColor: branding.primaryColor ?? "",
         accentColor1: branding.accentColor1 ?? "",
         accentColor2: branding.accentColor2 ?? "",
+        backgroundColor: branding.backgroundColor ?? "",
       });
     }
   }, [branding]);
@@ -1810,6 +1811,11 @@ function BrandingManager() {
           <div className="space-y-2">
             <Label htmlFor="accentColor2">Accent Color 2 (HSL)</Label>
             <Input id="accentColor2" placeholder="160 60% 45%" value={form.accentColor2} onChange={e => setForm(f => ({ ...f, accentColor2: e.target.value }))} />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="backgroundColor">Background Color (HSL)</Label>
+            <Input id="backgroundColor" placeholder="40 20% 97%" value={form.backgroundColor} onChange={e => setForm(f => ({ ...f, backgroundColor: e.target.value }))} />
+            <p className="text-xs text-muted-foreground">Page background. Use a very light HSL (e.g. "40 20% 97%") to keep text readable.</p>
           </div>
         </CardContent>
         <CardContent>

@@ -1,6 +1,15 @@
 import { useEffect } from "react";
 import { useGetBranding } from "@workspace/api-client-react";
 
+const HSL_RE = /^\s*(\d{1,3})\s+(\d{1,3})%\s+(\d{1,3})%\s*$/;
+function isValidHsl(v: string | null | undefined): v is string {
+  if (!v) return false;
+  const m = HSL_RE.exec(v);
+  if (!m) return false;
+  const h = Number(m[1]), s = Number(m[2]), l = Number(m[3]);
+  return h >= 0 && h <= 360 && s >= 0 && s <= 100 && l >= 0 && l <= 100;
+}
+
 const DEFAULT_FAVICON_HREF = `${import.meta.env.BASE_URL}favicon.svg`;
 const DEFAULT_FAVICON_TYPE = "image/svg+xml";
 
@@ -32,14 +41,17 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
     if (branding) {
       const root = document.documentElement;
       
-      if (branding.primaryColor) {
+      if (isValidHsl(branding.primaryColor)) {
         root.style.setProperty("--primary", branding.primaryColor);
       }
-      if (branding.accentColor1) {
+      if (isValidHsl(branding.accentColor1)) {
         root.style.setProperty("--accent", branding.accentColor1);
       }
-      if (branding.accentColor2) {
+      if (isValidHsl(branding.accentColor2)) {
         root.style.setProperty("--secondary", branding.accentColor2);
+      }
+      if (isValidHsl(branding.backgroundColor)) {
+        root.style.setProperty("--background", branding.backgroundColor);
       }
       if (branding.appName) {
         document.title = branding.appName;

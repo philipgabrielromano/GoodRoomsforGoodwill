@@ -460,6 +460,7 @@ router.get("/admin/branding", async (_req, res): Promise<void> => {
       primaryColor: "221 83% 53%",
       accentColor1: "142 71% 45%",
       accentColor2: "38 92% 50%",
+      backgroundColor: "40 20% 97%",
       logoUrl: null,
     }).returning();
   }
@@ -469,9 +470,20 @@ router.get("/admin/branding", async (_req, res): Promise<void> => {
     primaryColor: branding.primaryColor,
     accentColor1: branding.accentColor1,
     accentColor2: branding.accentColor2,
+    backgroundColor: branding.backgroundColor,
     logoUrl: branding.logoUrl ?? null,
   }));
 });
+
+// HSL like "221 83% 53%" — H 0-360, S/L 0-100
+const HSL_RE = /^\s*(\d{1,3})\s+(\d{1,3})%\s+(\d{1,3})%\s*$/;
+function isValidHsl(v: unknown): v is string {
+  if (typeof v !== "string") return false;
+  const m = HSL_RE.exec(v);
+  if (!m) return false;
+  const h = Number(m[1]), s = Number(m[2]), l = Number(m[3]);
+  return h >= 0 && h <= 360 && s >= 0 && s <= 100 && l >= 0 && l <= 100;
+}
 
 // PUT /admin/branding
 router.put("/admin/branding", requireAuth, requireAdmin, async (req, res): Promise<void> => {
@@ -481,14 +493,23 @@ router.put("/admin/branding", requireAuth, requireAdmin, async (req, res): Promi
     return;
   }
 
+  const d = parsed.data;
+  for (const key of ["primaryColor", "accentColor1", "accentColor2", "backgroundColor"] as const) {
+    const v = d[key];
+    if (v != null && !isValidHsl(v)) {
+      res.status(400).json({ error: `${key} must be an HSL string like "221 83% 53%" (H 0-360, S/L 0-100%)` });
+      return;
+    }
+  }
+
   let [existing] = await db.select().from(brandingTable).limit(1);
 
   const updateData: Partial<typeof brandingTable.$inferInsert> = {};
-  const d = parsed.data;
   if (d.appName != null) updateData.appName = d.appName;
   if (d.primaryColor != null) updateData.primaryColor = d.primaryColor;
   if (d.accentColor1 != null) updateData.accentColor1 = d.accentColor1;
   if (d.accentColor2 != null) updateData.accentColor2 = d.accentColor2;
+  if (d.backgroundColor != null) updateData.backgroundColor = d.backgroundColor;
   if ("logoUrl" in d) updateData.logoUrl = d.logoUrl ?? null;
 
   let updated;
@@ -500,6 +521,7 @@ router.put("/admin/branding", requireAuth, requireAdmin, async (req, res): Promi
       primaryColor: d.primaryColor ?? "221 83% 53%",
       accentColor1: d.accentColor1 ?? "142 71% 45%",
       accentColor2: d.accentColor2 ?? "38 92% 50%",
+      backgroundColor: d.backgroundColor ?? "40 20% 97%",
       logoUrl: d.logoUrl ?? null,
     }).returning();
   }
@@ -509,6 +531,7 @@ router.put("/admin/branding", requireAuth, requireAdmin, async (req, res): Promi
     primaryColor: updated.primaryColor,
     accentColor1: updated.accentColor1,
     accentColor2: updated.accentColor2,
+    backgroundColor: updated.backgroundColor,
     logoUrl: updated.logoUrl ?? null,
   }));
 });
@@ -619,6 +642,7 @@ router.post(
         primaryColor: "221 83% 53%",
         accentColor1: "142 71% 45%",
         accentColor2: "38 92% 50%",
+        backgroundColor: "40 20% 97%",
         logoUrl,
       }).returning();
     }
@@ -628,6 +652,7 @@ router.post(
       primaryColor: updated.primaryColor,
       accentColor1: updated.accentColor1,
       accentColor2: updated.accentColor2,
+      backgroundColor: updated.backgroundColor,
       logoUrl: updated.logoUrl ?? null,
     }));
   },
@@ -653,6 +678,7 @@ router.delete("/admin/branding/logo", requireAuth, requireAdmin, async (_req, re
     primaryColor: updated.primaryColor,
     accentColor1: updated.accentColor1,
     accentColor2: updated.accentColor2,
+    backgroundColor: updated.backgroundColor,
     logoUrl: updated.logoUrl ?? null,
   }));
 });

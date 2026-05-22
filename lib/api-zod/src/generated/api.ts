@@ -619,6 +619,7 @@ export const GetBrandingResponse = zod.object({
   "primaryColor": zod.string().describe('HSL string like \"221 83% 53%\"'),
   "accentColor1": zod.string(),
   "accentColor2": zod.string(),
+  "backgroundColor": zod.string().describe('Page background, HSL string like \"40 20% 97%\"'),
   "logoUrl": zod.string().nullish()
 })
 
@@ -631,6 +632,7 @@ export const UpdateBrandingBody = zod.object({
   "primaryColor": zod.string().optional(),
   "accentColor1": zod.string().optional(),
   "accentColor2": zod.string().optional(),
+  "backgroundColor": zod.string().optional(),
   "logoUrl": zod.string().nullish()
 })
 
@@ -639,6 +641,7 @@ export const UpdateBrandingResponse = zod.object({
   "primaryColor": zod.string().describe('HSL string like \"221 83% 53%\"'),
   "accentColor1": zod.string(),
   "accentColor2": zod.string(),
+  "backgroundColor": zod.string().describe('Page background, HSL string like \"40 20% 97%\"'),
   "logoUrl": zod.string().nullish()
 })
 

@@ -12,6 +12,8 @@ export interface Branding {
   primaryColor: string;
   accentColor1: string;
   accentColor2: string;
+  /** Page background, HSL string like "40 20% 97%" */
+  backgroundColor: string;
   /** @nullable */
   logoUrl?: string | null;
 }
