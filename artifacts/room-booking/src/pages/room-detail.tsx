@@ -21,8 +21,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp } from "lucide-react";
+import { format, parseISO, addDays, getDay } from "date-fns";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -68,6 +68,9 @@ export default function RoomDetail() {
   const [recurrenceType, setRecurrenceType] = useState<"daily" | "weekly" | "custom">("weekly");
   const [recurrenceEndDate, setRecurrenceEndDate] = useState("");
   const [customDays, setCustomDays] = useState<number[]>([]);
+
+  // Recurrence preview state
+  const [occurrencesOpen, setOccurrencesOpen] = useState(false);
 
   // Multi-room state
   const [additionalRoomIds, setAdditionalRoomIds] = useState<number[]>([]);
@@ -225,6 +228,41 @@ export default function RoomDetail() {
       prev.includes(day) ? prev.filter(d => d !== day) : [...prev, day]
     );
   };
+
+  const MAX_OCCURRENCES = 104;
+
+  const computeOccurrences = (): Date[] => {
+    if (!enableRecurrence || !recurrenceEndDate) return [];
+    const end = new Date(recurrenceEndDate + "T23:59:59");
+    if (isNaN(end.getTime())) return [];
+    const dates: Date[] = [];
+    let cursor = new Date(selectedDate);
+    cursor.setHours(0, 0, 0, 0);
+
+    if (recurrenceType === "daily") {
+      while (cursor <= end && dates.length < MAX_OCCURRENCES) {
+        dates.push(new Date(cursor));
+        cursor = addDays(cursor, 1);
+      }
+    } else if (recurrenceType === "weekly") {
+      while (cursor <= end && dates.length < MAX_OCCURRENCES) {
+        dates.push(new Date(cursor));
+        cursor = addDays(cursor, 7);
+      }
+    } else if (recurrenceType === "custom") {
+      if (customDays.length === 0) return [];
+      while (cursor <= end && dates.length < MAX_OCCURRENCES) {
+        if (customDays.includes(getDay(cursor))) {
+          dates.push(new Date(cursor));
+        }
+        cursor = addDays(cursor, 1);
+      }
+    }
+    return dates;
+  };
+
+  const occurrences = computeOccurrences();
+  const occurrencesCapped = occurrences.length === MAX_OCCURRENCES;
 
   if (authLoading || roomLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
   if (!user || !room) return null;
@@ -484,6 +522,44 @@ export default function RoomDetail() {
                           required={enableRecurrence}
                         />
                       </div>
+
+                      {occurrences.length > 0 && (
+                        <div className="border rounded-md overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() => setOccurrencesOpen(o => !o)}
+                            className="w-full flex items-center justify-between px-3 py-2 text-xs font-medium bg-primary/5 hover:bg-primary/10 transition-colors"
+                          >
+                            <span className="text-primary">
+                              {occurrences.length}{occurrencesCapped ? "+" : ""} occurrence{occurrences.length !== 1 ? "s" : ""}: {format(occurrences[0], "MMM d")}
+                              {occurrences.length > 1 ? ` – ${format(occurrences[occurrences.length - 1], "MMM d, yyyy")}` : `, ${format(occurrences[0], "yyyy")}`}
+                            </span>
+                            {occurrencesOpen ? <ChevronUp className="h-3.5 w-3.5 text-primary" /> : <ChevronDown className="h-3.5 w-3.5 text-primary" />}
+                          </button>
+                          {occurrencesOpen && (
+                            <div className="max-h-36 overflow-y-auto divide-y divide-border/50">
+                              {occurrences.map((d, i) => (
+                                <div key={i} className="px-3 py-1.5 text-xs text-muted-foreground flex items-center gap-2">
+                                  <span className="w-5 text-right text-primary/60 font-mono">{i + 1}.</span>
+                                  {format(d, "EEE, MMM d, yyyy")}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {occurrencesCapped && (
+                            <div className="px-3 py-2 text-xs text-amber-600 bg-amber-50 border-t border-amber-100 flex items-start gap-1.5">
+                              <Info className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-500" />
+                              Series limited to {MAX_OCCURRENCES} occurrences. Shorten the end date to include all dates.
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {enableRecurrence && recurrenceEndDate && occurrences.length === 0 && (
+                        <p className="text-xs text-muted-foreground text-center py-1">
+                          No occurrences match the selected options.
+                        </p>
+                      )}
                     </div>
                   )}
                 </div>
@@ -533,7 +609,9 @@ export default function RoomDetail() {
                   disabled={!startTime || !endTime || createBooking.isPending || !room.active}
                 >
                   {createBooking.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  Confirm Booking
+                  {enableRecurrence && occurrences.length > 0
+                    ? `Confirm ${occurrences.length} Booking${occurrences.length !== 1 ? "s" : ""}`
+                    : "Confirm Booking"}
                 </Button>
               </CardFooter>
             </form>
