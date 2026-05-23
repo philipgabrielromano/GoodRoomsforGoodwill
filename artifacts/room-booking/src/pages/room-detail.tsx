@@ -490,10 +490,12 @@ export default function RoomDetail() {
                       <SelectValue placeholder="Select layout" />
                     </SelectTrigger>
                     <SelectContent>
-                      {room.setupOptions.map(opt => {
-                        const match = (setupCatalog ?? []).find(o => o.value === opt);
-                        return <SelectItem key={opt} value={opt}>{match?.label ?? opt}</SelectItem>;
-                      })}
+                      {room.setupOptions
+                        .map(opt => ({ opt, match: (setupCatalog ?? []).find(o => o.value === opt) }))
+                        .filter(({ match }) => Boolean(match))
+                        .map(({ opt, match }) => (
+                          <SelectItem key={opt} value={opt}>{match!.label}</SelectItem>
+                        ))}
                     </SelectContent>
                   </Select>
                 </div>
