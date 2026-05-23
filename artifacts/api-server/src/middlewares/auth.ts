@@ -37,10 +37,20 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
 
-  // Tenant (Microsoft SSO) users and admins are implicitly approved.
-  // For guest accounts, re-check approval status on every request so admin
-  // revocation takes effect immediately on the next request.
-  if (!decoded.isTenantUser && !decoded.isAdmin) {
+  // Tenant (Microsoft SSO) users: re-check isAdmin from DB so promotion/demotion
+  // takes effect on the next request without requiring re-login.
+  if (decoded.isTenantUser) {
+    const [row] = await db
+      .select({ isAdmin: usersTable.isAdmin })
+      .from(usersTable)
+      .where(eq(usersTable.email, decoded.email.toLowerCase()))
+      .limit(1);
+    if (row) {
+      decoded.isAdmin = row.isAdmin;
+    }
+  } else if (!decoded.isAdmin) {
+    // For guest accounts, re-check approval status on every request so admin
+    // revocation takes effect immediately on the next request.
     const numericId = Number(decoded.id);
     if (Number.isFinite(numericId)) {
       const [row] = await db

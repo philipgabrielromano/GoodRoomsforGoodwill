@@ -12,6 +12,8 @@ import {
   useApproveAdminUser,
   useRejectAdminUser,
   useRevokeAdminUser,
+  usePromoteAdminUser,
+  useDemoteAdminUser,
   getListAdminUsersQueryKey,
   type GuestUser,
   useListAdminBookings,
@@ -72,7 +74,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown, UserCheck, ShieldOff, UserX } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown, UserCheck, ShieldOff, UserX, Shield, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { expandHexForPicker, hexToHslString, hslStringToHex, isValidHex } from "@/lib/color";
 
@@ -2285,14 +2287,17 @@ function UsersTabBadge() {
 
 function UsersManager() {
   const qc = useQueryClient();
+  const { user: currentUser } = useAuth();
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
   const { data: users, isLoading } = useListAdminUsers({ status: statusFilter });
   const approve = useApproveAdminUser();
   const reject = useRejectAdminUser();
   const revoke = useRevokeAdminUser();
+  const promote = usePromoteAdminUser();
+  const demote = useDemoteAdminUser();
 
   const [confirm, setConfirm] = useState<
-    | { action: "reject" | "revoke"; user: GuestUser }
+    | { action: "reject" | "revoke" | "promote" | "demote"; user: GuestUser }
     | null
   >(null);
 
@@ -2322,10 +2327,20 @@ function UsersManager() {
       if (action === "reject") {
         await reject.mutateAsync({ id: user.id });
         toast.success(`Rejected ${user.name}`, { description: "They will see a 'not approved' message on login." });
-      } else {
+      } else if (action === "revoke") {
         await revoke.mutateAsync({ id: user.id });
         toast.success(`Revoked access for ${user.name}`, {
           description: "They will be signed out on their next request and cannot log in again until re-approved.",
+        });
+      } else if (action === "promote") {
+        await promote.mutateAsync({ id: user.id });
+        toast.success(`${user.name} is now an administrator`, {
+          description: "They will gain admin privileges on their next request.",
+        });
+      } else {
+        await demote.mutateAsync({ id: user.id });
+        toast.success(`Removed admin privileges from ${user.name}`, {
+          description: "They will lose admin access on their next request.",
         });
       }
       invalidate();
@@ -2368,16 +2383,16 @@ function UsersManager() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Guest Users</CardTitle>
+          <CardTitle>Users</CardTitle>
           <CardDescription>
-            Approve, reject, or revoke guest accounts. Microsoft 365 tenant users and admins sign in via SSO and don't appear here.
+            Manage user accounts. Approve guest registrations, and grant or remove administrator privileges. Microsoft 365 users are added automatically the first time they sign in.
           </CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <div className="h-48 bg-muted animate-pulse rounded-md" />
           ) : !users || users.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">No guest users in this view.</div>
+            <div className="text-center py-12 text-muted-foreground">No users in this view.</div>
           ) : (
             <div className="border rounded-md overflow-x-auto">
               <table className="w-full text-sm text-left">
@@ -2385,27 +2400,52 @@ function UsersManager() {
                   <tr>
                     <th className="px-4 py-3 font-medium">Name</th>
                     <th className="px-4 py-3 font-medium">Email</th>
-                    <th className="px-4 py-3 font-medium">Company</th>
-                    <th className="px-4 py-3 font-medium">Phone</th>
-                    <th className="px-4 py-3 font-medium">Registered</th>
+                    <th className="px-4 py-3 font-medium">Type</th>
+                    <th className="px-4 py-3 font-medium">Role</th>
                     <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Registered</th>
                     <th className="px-4 py-3 font-medium">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => (
+                  {users.map((u) => {
+                    const isSelf = currentUser?.email?.toLowerCase() === u.email.toLowerCase();
+                    return (
                     <tr key={u.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium">{u.name}</td>
+                      <td className="px-4 py-3 font-medium">
+                        {u.name}
+                        {isSelf && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
+                      </td>
                       <td className="px-4 py-3">{u.email}</td>
-                      <td className="px-4 py-3">{u.company || <span className="text-muted-foreground">—</span>}</td>
-                      <td className="px-4 py-3">{u.phone || <span className="text-muted-foreground">—</span>}</td>
+                      <td className="px-4 py-3">
+                        {u.isTenantUser ? (
+                          <span className="px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400">M365</span>
+                        ) : (
+                          <span className="px-2 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground">Guest</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {u.isAdmin ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400">
+                            <ShieldCheck className="h-3 w-3" /> Admin
+                          </span>
+                        ) : (
+                          <span className="px-2 py-1 rounded-full text-xs font-medium bg-muted text-muted-foreground">User</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {u.isTenantUser ? (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        ) : (
+                          statusBadge(u.approvalStatus)
+                        )}
+                      </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {new Date(u.createdAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}
                       </td>
-                      <td className="px-4 py-3">{statusBadge(u.approvalStatus)}</td>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1 flex-wrap">
-                          {u.approvalStatus === "pending" && (
+                          {!u.isTenantUser && u.approvalStatus === "pending" && (
                             <>
                               <Button
                                 variant="ghost"
@@ -2426,7 +2466,7 @@ function UsersManager() {
                               </Button>
                             </>
                           )}
-                          {u.approvalStatus === "approved" && (
+                          {!u.isTenantUser && u.approvalStatus === "approved" && !u.isAdmin && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -2436,7 +2476,7 @@ function UsersManager() {
                               <ShieldOff className="h-3.5 w-3.5" /> Revoke
                             </Button>
                           )}
-                          {u.approvalStatus === "rejected" && (
+                          {!u.isTenantUser && u.approvalStatus === "rejected" && (
                             <Button
                               variant="ghost"
                               size="sm"
@@ -2447,10 +2487,34 @@ function UsersManager() {
                               <UserCheck className="h-3.5 w-3.5" /> Approve
                             </Button>
                           )}
+                          {u.isAdmin ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="gap-1 text-amber-700 hover:text-amber-800 hover:bg-amber-50 dark:hover:bg-amber-950"
+                              onClick={() => setConfirm({ action: "demote", user: u })}
+                              disabled={isSelf}
+                              title={isSelf ? "You cannot remove your own admin privileges" : undefined}
+                            >
+                              <Shield className="h-3.5 w-3.5" /> Remove admin
+                            </Button>
+                          ) : (
+                            (u.isTenantUser || u.approvalStatus === "approved") && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="gap-1 text-purple-700 hover:text-purple-800 hover:bg-purple-50 dark:hover:bg-purple-950"
+                                onClick={() => setConfirm({ action: "promote", user: u })}
+                              >
+                                <ShieldCheck className="h-3.5 w-3.5" /> Make admin
+                              </Button>
+                            )
+                          )}
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2462,33 +2526,52 @@ function UsersManager() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {confirm?.action === "reject"
-                ? `Reject ${confirm.user.name}?`
-                : confirm
-                ? `Revoke access for ${confirm.user.name}?`
-                : ""}
+              {confirm?.action === "reject" && `Reject ${confirm.user.name}?`}
+              {confirm?.action === "revoke" && `Revoke access for ${confirm.user.name}?`}
+              {confirm?.action === "promote" && `Make ${confirm.user.name} an administrator?`}
+              {confirm?.action === "demote" && `Remove admin privileges from ${confirm.user.name}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {confirm?.action === "reject" ? (
+              {confirm?.action === "reject" && (
                 <>
                   This will block <strong>{confirm.user.email}</strong> from signing in. They'll see an
                   "account not approved" message. You can re-approve them later if needed.
                 </>
-              ) : confirm ? (
+              )}
+              {confirm?.action === "revoke" && (
                 <>
                   <strong>{confirm.user.email}</strong> will no longer be able to sign in, and any active session
                   will be invalidated on their next request. You can re-approve them later if needed.
                 </>
-              ) : null}
+              )}
+              {confirm?.action === "promote" && (
+                <>
+                  <strong>{confirm.user.email}</strong> will gain full administrator access, including the ability to
+                  manage rooms, bookings, branding, and other users. You can remove these privileges at any time.
+                </>
+              )}
+              {confirm?.action === "demote" && (
+                <>
+                  <strong>{confirm.user.email}</strong> will lose access to the admin panel and other administrator
+                  capabilities on their next request. You can restore privileges at any time.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => { e.preventDefault(); void handleConfirm(); }}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className={
+                confirm?.action === "promote"
+                  ? "bg-primary text-primary-foreground hover:bg-primary/90"
+                  : "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              }
             >
-              {confirm?.action === "reject" ? "Reject" : "Revoke"}
+              {confirm?.action === "reject" && "Reject"}
+              {confirm?.action === "revoke" && "Revoke"}
+              {confirm?.action === "promote" && "Make admin"}
+              {confirm?.action === "demote" && "Remove admin"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

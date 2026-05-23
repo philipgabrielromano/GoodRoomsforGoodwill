@@ -731,6 +731,56 @@ paths:
         "404":
           description: Not found
 
+  /admin/users/{id}/promote:
+    post:
+      operationId: promoteAdminUser
+      tags: [admin]
+      summary: Grant admin privileges to a user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestUser"
+        "400":
+          description: Cannot promote (e.g. unapproved guest)
+        "404":
+          description: Not found
+
+  /admin/users/{id}/demote:
+    post:
+      operationId: demoteAdminUser
+      tags: [admin]
+      summary: Revoke admin privileges from a user
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestUser"
+        "400":
+          description: Cannot demote (e.g. last admin, or self)
+        "404":
+          description: Not found
+
   /admin/branding:
     get:
       operationId: getBranding
@@ -1188,7 +1238,7 @@ components:
 
     GuestUser:
       type: object
-      required: [id, name, email, company, approvalStatus, createdAt]
+      required: [id, name, email, company, isAdmin, isTenantUser, approvalStatus, createdAt]
       properties:
         id:
           type: integer
@@ -1200,6 +1250,10 @@ components:
           type: string
         phone:
           type: ["string", "null"]
+        isAdmin:
+          type: boolean
+        isTenantUser:
+          type: boolean
         approvalStatus:
           type: string
           enum: [pending, approved, rejected]

@@ -2542,6 +2542,146 @@ export const useRevokeAdminUser = <TError = ErrorType<void>,
       return useMutation(getRevokeAdminUserMutationOptions(options));
     }
 
+export const getPromoteAdminUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/users/${id}/promote`
+}
+
+/**
+ * @summary Grant admin privileges to a user
+ */
+export const promoteAdminUser = async (id: number, options?: RequestInit): Promise<GuestUser> => {
+
+  return customFetch<GuestUser>(getPromoteAdminUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getPromoteAdminUserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof promoteAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof promoteAdminUser>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['promoteAdminUser'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof promoteAdminUser>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  promoteAdminUser(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PromoteAdminUserMutationResult = NonNullable<Awaited<ReturnType<typeof promoteAdminUser>>>
+
+    export type PromoteAdminUserMutationError = ErrorType<void>
+
+    /**
+ * @summary Grant admin privileges to a user
+ */
+export const usePromoteAdminUser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof promoteAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof promoteAdminUser>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getPromoteAdminUserMutationOptions(options));
+    }
+
+export const getDemoteAdminUserUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/users/${id}/demote`
+}
+
+/**
+ * @summary Revoke admin privileges from a user
+ */
+export const demoteAdminUser = async (id: number, options?: RequestInit): Promise<GuestUser> => {
+
+  return customFetch<GuestUser>(getDemoteAdminUserUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getDemoteAdminUserMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof demoteAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof demoteAdminUser>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['demoteAdminUser'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof demoteAdminUser>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  demoteAdminUser(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DemoteAdminUserMutationResult = NonNullable<Awaited<ReturnType<typeof demoteAdminUser>>>
+
+    export type DemoteAdminUserMutationError = ErrorType<void>
+
+    /**
+ * @summary Revoke admin privileges from a user
+ */
+export const useDemoteAdminUser = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof demoteAdminUser>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof demoteAdminUser>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDemoteAdminUserMutationOptions(options));
+    }
+
 export const getGetBrandingUrl = () => {
 
 

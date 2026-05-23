@@ -997,6 +997,8 @@ function formatGuestUser(u: typeof usersTable.$inferSelect) {
     email: u.email,
     company: u.company,
     phone: u.phone ?? null,
+    isAdmin: u.isAdmin,
+    isTenantUser: u.isTenantUser,
     approvalStatus: u.approvalStatus,
     approvedAt: u.approvedAt ? u.approvedAt.toISOString() : null,
     rejectedAt: u.rejectedAt ? u.rejectedAt.toISOString() : null,
@@ -1004,7 +1006,7 @@ function formatGuestUser(u: typeof usersTable.$inferSelect) {
   };
 }
 
-// GET /admin/users — List non-tenant users, filterable by status
+// GET /admin/users — List all users (guests + Microsoft tenant), filterable by status
 router.get("/admin/users", requireAuth, requireAdmin, async (req, res): Promise<void> => {
   const statusParam = typeof req.query.status === "string" ? req.query.status : "all";
   const allowed = ["pending", "approved", "rejected", "all"] as const;
@@ -1024,6 +1026,70 @@ router.get("/admin/users", requireAuth, requireAdmin, async (req, res): Promise<
   });
 
   res.json(ListAdminUsersResponse.parse(rows.map(formatGuestUser)));
+});
+
+// POST /admin/users/:id/promote — Grant admin privileges to a user
+// POST /admin/users/:id/demote — Revoke admin privileges from a user
+async function setUserAdminFlag(
+  req: AuthRequest,
+  res: Parameters<Parameters<typeof router.post>[1]>[1],
+  makeAdmin: boolean,
+): Promise<void> {
+  const id = Number((req.params as { id?: string }).id);
+  if (!Number.isFinite(id)) {
+    res.status(400).json({ error: "Invalid user id" });
+    return;
+  }
+
+  const [user] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
+  if (!user) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+
+  const actor = (req as AuthRequest).user;
+  if (!makeAdmin) {
+    // Don't let an admin demote themselves — they could lock themselves out.
+    if (actor && actor.email.toLowerCase() === user.email.toLowerCase()) {
+      res.status(400).json({ error: "You cannot remove your own admin privileges." });
+      return;
+    }
+    // Refuse to demote the last admin.
+    const [{ value: adminCount }] = await db
+      .select({ value: count() })
+      .from(usersTable)
+      .where(eq(usersTable.isAdmin, true));
+    if (user.isAdmin && adminCount <= 1) {
+      res.status(400).json({ error: "Cannot remove the last administrator." });
+      return;
+    }
+  } else {
+    // Promoting a non-tenant guest only makes sense if they're approved.
+    if (!user.isTenantUser && user.approvalStatus !== "approved") {
+      res.status(400).json({ error: "Approve this guest account before granting admin privileges." });
+      return;
+    }
+  }
+
+  if (user.isAdmin === makeAdmin) {
+    res.json(formatGuestUser(user));
+    return;
+  }
+
+  const [updated] = await db.update(usersTable)
+    .set({ isAdmin: makeAdmin })
+    .where(eq(usersTable.id, id))
+    .returning();
+  req.log.info({ userId: id, makeAdmin, by: actor?.email }, "User admin flag updated");
+  res.json(formatGuestUser(updated));
+}
+
+router.post("/admin/users/:id/promote", requireAuth, requireAdmin, async (req, res) => {
+  await setUserAdminFlag(req as AuthRequest, res, true);
+});
+
+router.post("/admin/users/:id/demote", requireAuth, requireAdmin, async (req, res) => {
+  await setUserAdminFlag(req as AuthRequest, res, false);
 });
 
 async function getAppName(): Promise<string> {
@@ -1102,7 +1168,11 @@ async function setUserApproval(
     return;
   }
   if (user.isAdmin) {
-    res.status(400).json({ error: "Cannot change approval status of an admin account" });
+    res.status(400).json({ error: "Cannot change approval status of an admin account. Remove admin privileges first." });
+    return;
+  }
+  if (user.isTenantUser) {
+    res.status(400).json({ error: "Microsoft 365 tenant users do not use the approval workflow." });
     return;
   }
 

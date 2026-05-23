@@ -696,6 +696,8 @@ export const ApproveAdminUserResponse = zod.object({
   "email": zod.string(),
   "company": zod.string(),
   "phone": zod.string().nullish(),
+  "isAdmin": zod.boolean(),
+  "isTenantUser": zod.boolean(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
   "approvedAt": zod.coerce.date().nullish(),
   "rejectedAt": zod.coerce.date().nullish(),
@@ -716,6 +718,8 @@ export const RejectAdminUserResponse = zod.object({
   "email": zod.string(),
   "company": zod.string(),
   "phone": zod.string().nullish(),
+  "isAdmin": zod.boolean(),
+  "isTenantUser": zod.boolean(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
   "approvedAt": zod.coerce.date().nullish(),
   "rejectedAt": zod.coerce.date().nullish(),
@@ -736,6 +740,52 @@ export const RevokeAdminUserResponse = zod.object({
   "email": zod.string(),
   "company": zod.string(),
   "phone": zod.string().nullish(),
+  "isAdmin": zod.boolean(),
+  "isTenantUser": zod.boolean(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
+  "approvedAt": zod.coerce.date().nullish(),
+  "rejectedAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Grant admin privileges to a user
+ */
+export const PromoteAdminUserParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const PromoteAdminUserResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "email": zod.string(),
+  "company": zod.string(),
+  "phone": zod.string().nullish(),
+  "isAdmin": zod.boolean(),
+  "isTenantUser": zod.boolean(),
+  "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
+  "approvedAt": zod.coerce.date().nullish(),
+  "rejectedAt": zod.coerce.date().nullish(),
+  "createdAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Revoke admin privileges from a user
+ */
+export const DemoteAdminUserParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const DemoteAdminUserResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "email": zod.string(),
+  "company": zod.string(),
+  "phone": zod.string().nullish(),
+  "isAdmin": zod.boolean(),
+  "isTenantUser": zod.boolean(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
   "approvedAt": zod.coerce.date().nullish(),
   "rejectedAt": zod.coerce.date().nullish(),
@@ -1022,6 +1072,8 @@ export const ListAdminUsersResponseItem = zod.object({
   "email": zod.string(),
   "company": zod.string(),
   "phone": zod.string().nullish(),
+  "isAdmin": zod.boolean(),
+  "isTenantUser": zod.boolean(),
   "approvalStatus": zod.enum(['pending', 'approved', 'rejected']),
   "approvedAt": zod.coerce.date().nullish(),
   "rejectedAt": zod.coerce.date().nullish(),

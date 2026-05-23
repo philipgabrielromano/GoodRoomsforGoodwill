@@ -12,6 +12,8 @@ export const usersTable = pgTable("users", {
   company: text("company").notNull().default(""),
   phone: text("phone"),
   isAdmin: boolean("is_admin").notNull().default(false),
+  isTenantUser: boolean("is_tenant_user").notNull().default(false),
+  msId: text("ms_id"),
   approvalStatus: text("approval_status", { enum: userApprovalStatuses }).notNull().default("approved"),
   approvedBy: integer("approved_by"),
   approvedAt: timestamp("approved_at", { withTimezone: true }),

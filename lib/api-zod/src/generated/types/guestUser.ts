@@ -14,6 +14,8 @@ export interface GuestUser {
   company: string;
   /** @nullable */
   phone?: string | null;
+  isAdmin: boolean;
+  isTenantUser: boolean;
   approvalStatus: GuestUserApprovalStatus;
   /** @nullable */
   approvedAt?: Date | null;

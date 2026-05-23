@@ -164,15 +164,43 @@ router.post("/auth/ms-validate", async (req, res): Promise<void> => {
     const email = (msUser.mail ?? msUser.userPrincipalName ?? "").toLowerCase();
     const name = msUser.displayName ?? email;
 
-    // Check if this MS user is marked as admin via env var
-    const adminEmails = (process.env.ADMIN_EMAILS ?? "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
-    const isAdmin = adminEmails.includes(email);
+    // Look up existing user by email. If not present, create with isAdmin=false
+    // (unless this email is in the ADMIN_EMAILS bootstrap list, used only to
+    // seed the first administrator account). After first insert, isAdmin is
+    // managed exclusively through the admin UI.
+    const [existing] = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
+
+    let dbUser: typeof usersTable.$inferSelect;
+    if (existing) {
+      // Keep latest display name / msId in sync, but never change isAdmin here.
+      const [updated] = await db.update(usersTable)
+        .set({ name, isTenantUser: true, msId: msUser.id, approvalStatus: "approved" })
+        .where(eq(usersTable.id, existing.id))
+        .returning();
+      dbUser = updated;
+    } else {
+      const bootstrapAdmins = (process.env.ADMIN_EMAILS ?? "")
+        .split(",")
+        .map(e => e.trim().toLowerCase())
+        .filter(Boolean);
+      const isBootstrapAdmin = bootstrapAdmins.includes(email);
+      const [created] = await db.insert(usersTable).values({
+        name,
+        email,
+        company: "",
+        isAdmin: isBootstrapAdmin,
+        isTenantUser: true,
+        msId: msUser.id,
+        approvalStatus: "approved",
+      }).returning();
+      dbUser = created;
+    }
 
     const authUser: AuthUser = {
       id: `ms:${msUser.id}`,
       email,
       name,
-      isAdmin,
+      isAdmin: dbUser.isAdmin,
       isTenantUser: true,
     };
 
@@ -184,13 +212,13 @@ router.post("/auth/ms-validate", async (req, res): Promise<void> => {
         id: `ms:${msUser.id}`,
         name,
         email,
-        isAdmin,
+        isAdmin: dbUser.isAdmin,
         isTenantUser: true,
         company: null,
       },
     });
 
-    req.log.info({ msId: msUser.id, email }, "MS user authenticated");
+    req.log.info({ msId: msUser.id, email, isAdmin: dbUser.isAdmin }, "MS user authenticated");
     res.json(response);
   } catch (err) {
     logger.error({ err }, "MS token validation failed");
