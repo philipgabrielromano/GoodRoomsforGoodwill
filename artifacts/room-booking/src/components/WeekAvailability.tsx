@@ -91,10 +91,17 @@ export function WeekAvailability({
       const slots = q.data?.slots ?? [];
       if (slots.length > template.length) template = slots;
     }
-    return template.map(s => ({
-      hhmm: formatET(s.start, "HH:mm"),
-      label: formatET(s.start, "h:mm a"),
-    }));
+    return template.map(s => {
+      // Use a compact hour-only label ("10 AM") for on-the-hour slots so it
+      // never wraps in the narrow time column; otherwise show the minutes too.
+      const minutes = formatET(s.start, "mm");
+      const compact =
+        minutes === "00" ? formatET(s.start, "h a") : formatET(s.start, "h:mm a");
+      return {
+        hhmm: formatET(s.start, "HH:mm"),
+        label: compact,
+      };
+    });
   }, [queries]);
 
   // Index each day's slots by HH:mm (in ET) for quick lookup.
@@ -245,7 +252,7 @@ function Row({
   return (
     <>
       <div
-        className="border-t px-2 py-1 text-right text-[10px] text-muted-foreground font-mono leading-tight"
+        className="border-t px-2 text-right text-[10px] text-muted-foreground font-mono h-6 flex items-center justify-end whitespace-nowrap"
         role="rowheader"
         aria-label={row.label}
       >
