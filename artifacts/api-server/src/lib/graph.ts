@@ -292,14 +292,23 @@ export async function searchDirectoryPeople(
   const q = query.trim();
   if (q.length < 2) return [];
 
-  // Use $search (requires ConsistencyLevel=eventual). Escape quotes in user input.
-  const safe = q.replace(/"/g, "");
-  const searchExpr = `"displayName:${safe}" OR "mail:${safe}" OR "userPrincipalName:${safe}"`;
+  // Escape single quotes for OData literals: ' -> ''
+  const safe = q.replace(/'/g, "''");
+  // Use $filter with startswith on common name/email fields. This is an
+  // "advanced query" because it touches mail/userPrincipalName, which requires
+  // ConsistencyLevel=eventual and $count=true. It works with User.Read.All
+  // and is more reliable than $search across tenants.
+  const filterExpr =
+    `startswith(displayName,'${safe}') or ` +
+    `startswith(givenName,'${safe}') or ` +
+    `startswith(surname,'${safe}') or ` +
+    `startswith(mail,'${safe}') or ` +
+    `startswith(userPrincipalName,'${safe}')`;
   const params = new URLSearchParams({
-    $search: searchExpr,
+    $filter: filterExpr,
     $select: "id,displayName,mail,userPrincipalName",
     $top: String(top),
-    $orderby: "displayName",
+    $count: "true",
   });
 
   const token = await getToken();

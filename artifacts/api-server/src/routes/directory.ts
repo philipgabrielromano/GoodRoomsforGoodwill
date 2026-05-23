@@ -12,17 +12,20 @@ router.get("/directory/search", requireAuth, async (req, res): Promise<void> => 
   }
 
   if (!isGraphConfigured()) {
+    req.log.warn({ q }, "Directory search skipped — Graph not configured");
     res.json([]);
     return;
   }
 
   try {
     const people = await searchDirectoryPeople(q, 10);
+    req.log.info({ q, count: people.length }, "Directory search completed");
     res.json(people);
   } catch (err) {
-    req.log.warn({ err, q }, "Directory search failed");
-    // 403 typically means the app lacks User.Read.All permission. Returning an
-    // empty list lets the UI fall back gracefully to free-text email entry.
+    // 403 typically means the app lacks User.Read.All permission. Log loudly
+    // so admins can diagnose; return an empty list so the UI gracefully falls
+    // back to free-text email entry.
+    req.log.error({ err, q }, "Directory search failed");
     res.json([]);
   }
 });
