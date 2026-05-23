@@ -13,6 +13,8 @@ export interface UserRegistration {
   /** @minLength 1 */
   name: string;
   email: string;
+  /** @minLength 8 */
+  password: string;
   company?: string;
   /** @nullable */
   phone?: string | null;
@@ -20,6 +22,8 @@ export interface UserRegistration {
 
 export interface UserLogin {
   email: string;
+  /** @minLength 8 */
+  password: string;
 }
 
 export interface MsTokenInput {

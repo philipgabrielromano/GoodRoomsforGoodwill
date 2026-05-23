@@ -14,6 +14,7 @@ export default function Register() {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
+    password: "",
     company: "",
     phone: "",
   });
@@ -29,6 +30,7 @@ export default function Register() {
         data: {
           name: formData.name,
           email: formData.email,
+          password: formData.password,
           company: formData.company,
           phone: formData.phone || undefined,
         },
@@ -120,6 +122,18 @@ export default function Register() {
                   onChange={handleChange}
                   required
                   placeholder="jane@company.com"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password *</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  value={formData.password}
+                  onChange={handleChange}
+                  required
+                  minLength={8}
+                  placeholder="At least 8 characters"
                 />
               </div>
               <div className="space-y-2">

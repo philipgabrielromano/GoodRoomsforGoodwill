@@ -1144,7 +1144,7 @@ components:
 
     UserRegistration:
       type: object
-      required: [name, email]
+      required: [name, email, password]
       properties:
         name:
           type: string
@@ -1152,6 +1152,9 @@ components:
         email:
           type: string
           format: email
+        password:
+          type: string
+          minLength: 8
         company:
           type: string
         phone:
@@ -1159,11 +1162,14 @@ components:
 
     UserLogin:
       type: object
-      required: [email]
+      required: [email, password]
       properties:
         email:
           type: string
           format: email
+        password:
+          type: string
+          minLength: 8
 
     MsTokenInput:
       type: object

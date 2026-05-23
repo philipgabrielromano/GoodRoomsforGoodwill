@@ -11,6 +11,7 @@ export const usersTable = pgTable("users", {
   email: text("email").notNull().unique(),
   company: text("company").notNull().default(""),
   phone: text("phone"),
+  passwordHash: text("password_hash"),
   isAdmin: boolean("is_admin").notNull().default(false),
   isTenantUser: boolean("is_tenant_user").notNull().default(false),
   msId: text("ms_id"),

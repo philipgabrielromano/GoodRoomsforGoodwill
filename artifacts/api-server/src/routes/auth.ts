@@ -12,6 +12,25 @@ import {
 import { requireAuth, signToken, type AuthUser, type AuthRequest } from "../middlewares/auth";
 import { sendNotificationEmail } from "../lib/graph";
 import { logger } from "../lib/logger";
+import { scrypt, randomBytes, timingSafeEqual } from "crypto";
+import { promisify } from "util";
+
+const scryptAsync = promisify(scrypt);
+
+async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16).toString("hex");
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  return `${salt}:${derived.toString("hex")}`;
+}
+
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) return false;
+  const derived = (await scryptAsync(password, salt, 64)) as Buffer;
+  const storedBuf = Buffer.from(hash, "hex");
+  if (derived.length !== storedBuf.length) return false;
+  return timingSafeEqual(derived, storedBuf);
+}
 
 const router = Router();
 
@@ -44,7 +63,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
     return;
   }
 
-  const { name, email, company, phone } = parsed.data;
+  const { name, email, company, phone, password } = parsed.data;
 
   const existing = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase())).limit(1);
   if (existing.length > 0) {
@@ -52,11 +71,14 @@ router.post("/auth/register", async (req, res): Promise<void> => {
     return;
   }
 
+  const passwordHash = await hashPassword(password);
+
   const [user] = await db.insert(usersTable).values({
     name,
     email: email.toLowerCase(),
     company: company ?? "",
     phone: phone ?? null,
+    passwordHash,
     isAdmin: false,
     approvalStatus: "pending",
   }).returning();
@@ -71,7 +93,7 @@ router.post("/auth/register", async (req, res): Promise<void> => {
   });
 });
 
-// POST /auth/login — Login a non-tenant user by email
+// POST /auth/login — Login a non-tenant user by email and password
 router.post("/auth/login", async (req, res): Promise<void> => {
   const parsed = LoginUserBody.safeParse(req.body);
   if (!parsed.success) {
@@ -79,13 +101,25 @@ router.post("/auth/login", async (req, res): Promise<void> => {
     return;
   }
 
-  const { email } = parsed.data;
+  const { email, password } = parsed.data;
 
   const [user] = await db.select().from(usersTable).where(eq(usersTable.email, email.toLowerCase())).limit(1);
-  if (!user) {
+
+  // Use a generic error for missing account to avoid leaking which emails are registered.
+  if (!user || user.isTenantUser) {
     res.status(401).json({
-      error: "No account found with that email. Please register first.",
-      code: "account_not_found",
+      error: "Invalid email or password.",
+      code: "invalid_credentials",
+    });
+    return;
+  }
+
+  // Verify password. Accounts without a password hash cannot log in via this route
+  // (e.g. legacy accounts that pre-date password enforcement).
+  if (!user.passwordHash || !(await verifyPassword(password, user.passwordHash))) {
+    res.status(401).json({
+      error: "Invalid email or password.",
+      code: "invalid_credentials",
     });
     return;
   }
@@ -142,6 +176,34 @@ router.post("/auth/ms-validate", async (req, res): Promise<void> => {
   }
 
   const { accessToken } = parsed.data;
+
+  // Enforce tenant boundary. MS_TENANT_ID must be configured; if it is missing
+  // the endpoint refuses all requests rather than accepting tokens from any tenant.
+  // The `tid` claim is read from the JWT payload (no signature verification needed —
+  // the Graph /me call below already proves authenticity of the token).
+  const allowedTenantId = process.env.MS_TENANT_ID?.trim().toLowerCase();
+  if (!allowedTenantId) {
+    res.status(503).json({ error: "Microsoft sign-in is not configured on this server" });
+    return;
+  }
+  try {
+    const payloadB64 = accessToken.split(".")[1];
+    if (!payloadB64) {
+      res.status(401).json({ error: "Malformed Microsoft access token" });
+      return;
+    }
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
+      tid?: string;
+    };
+    const tokenTenantId = payload.tid?.trim().toLowerCase();
+    if (tokenTenantId !== allowedTenantId) {
+      res.status(403).json({ error: "Microsoft account is not from the configured tenant" });
+      return;
+    }
+  } catch {
+    res.status(401).json({ error: "Malformed Microsoft access token" });
+    return;
+  }
 
   try {
     // Validate by calling Graph /me with the user's own access token

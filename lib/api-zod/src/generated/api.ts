@@ -25,6 +25,7 @@ export const HealthCheckResponse = zod.object({
 export const RegisterUserBody = zod.object({
   "name": zod.string().min(1),
   "email": zod.string().email(),
+  "password": zod.string().min(8),
   "company": zod.string().optional(),
   "phone": zod.string().nullish()
 })
@@ -34,7 +35,8 @@ export const RegisterUserBody = zod.object({
  * @summary Login a non-tenant user by email
  */
 export const LoginUserBody = zod.object({
-  "email": zod.string().email()
+  "email": zod.string().email(),
+  "password": zod.string().min(8)
 })
 
 export const LoginUserResponse = zod.object({

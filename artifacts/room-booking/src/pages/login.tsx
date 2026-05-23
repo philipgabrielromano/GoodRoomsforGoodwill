@@ -15,6 +15,7 @@ export default function Login() {
   const [, setLocation] = useLocation();
   const { login } = useAuth();
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [msLoading, setMsLoading] = useState(false);
 
   const loginMutation = useLoginUser();
@@ -23,10 +24,10 @@ export default function Login() {
 
   const handleLocalLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
+    if (!email || !password) return;
 
     try {
-      const response = await loginMutation.mutateAsync({ data: { email } });
+      const response = await loginMutation.mutateAsync({ data: { email, password } });
       login(response.token);
       toast.success("Welcome back");
       setLocation("/");
@@ -43,9 +44,9 @@ export default function Login() {
           description: "Your account was not approved. Please contact an administrator.",
           duration: 10000,
         });
-      } else if (code === "account_not_found" || e.status === 401) {
-        toast.error("No account found", {
-          description: "We couldn't find an account with that email. Register if you're a new guest.",
+      } else if (code === "invalid_credentials" || e.status === 401) {
+        toast.error("Invalid email or password", {
+          description: "Please check your credentials and try again.",
         });
       } else {
         toast.error("Login failed", {
@@ -152,6 +153,19 @@ export default function Login() {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
+                  className="h-12"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="password">Password</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  placeholder="••••••••"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  minLength={8}
                   className="h-12"
                 />
               </div>

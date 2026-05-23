@@ -48,13 +48,14 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     if (row) {
       decoded.isAdmin = row.isAdmin;
     }
-  } else if (!decoded.isAdmin) {
-    // For guest accounts, re-check approval status on every request so admin
-    // revocation takes effect immediately on the next request.
+  } else {
+    // For ALL guest accounts (including those whose token claims isAdmin), re-check
+    // both isAdmin and approvalStatus from the DB on every request so that demotion
+    // and revocation take effect immediately without waiting for token expiry.
     const numericId = Number(decoded.id);
     if (Number.isFinite(numericId)) {
       const [row] = await db
-        .select({ approvalStatus: usersTable.approvalStatus })
+        .select({ isAdmin: usersTable.isAdmin, approvalStatus: usersTable.approvalStatus })
         .from(usersTable)
         .where(eq(usersTable.id, numericId))
         .limit(1);
@@ -62,7 +63,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         res.status(401).json({ error: "Account no longer exists", code: "account_not_found" });
         return;
       }
-      if (row.approvalStatus !== "approved") {
+      if (!row.isAdmin && row.approvalStatus !== "approved") {
         const code = row.approvalStatus === "pending" ? "account_pending" : "account_rejected";
         const error = row.approvalStatus === "pending"
           ? "Your account is awaiting admin approval."
@@ -70,6 +71,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         res.status(403).json({ error, code });
         return;
       }
+      decoded.isAdmin = row.isAdmin;
     }
   }
 
