@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
-import { useListBookings, useCancelBooking, useCancelBookingSeries, useUpdateBooking, useUpdateBookingSeries, useListSetupConfigs, getListBookingsQueryKey } from "@workspace/api-client-react";
+import { useListBookings, useCancelBooking, useCancelBookingSeries, useUpdateBooking, useUpdateBookingSeries, useListSetupConfigs, getListBookingsQueryKey, getListAdminBookingsQueryKey, getGetAdminDashboardQueryKey, getListUpcomingBookingsQueryKey } from "@workspace/api-client-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -85,11 +85,22 @@ export default function Bookings() {
   if (authLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
   if (!user) return null;
 
+  const invalidateBookingViews = () => {
+    // Cancellation touches the personal list, the upcoming home-page widget,
+    // and both admin views. Invalidate them together so a cancel made on this
+    // page is immediately reflected if the user navigates elsewhere without
+    // a full reload.
+    queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getListUpcomingBookingsQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getListAdminBookingsQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetAdminDashboardQueryKey() });
+  };
+
   const handleCancel = async (id: number) => {
     try {
       await cancelMutation.mutateAsync({ id });
       toast.success("Booking cancelled successfully");
-      queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
+      invalidateBookingViews();
     } catch {
       toast.error("Failed to cancel booking");
     }
@@ -99,7 +110,7 @@ export default function Bookings() {
     try {
       await cancelSeriesMutation.mutateAsync({ id });
       toast.success("Recurring series cancelled", { description: "All future occurrences have been removed." });
-      queryClient.invalidateQueries({ queryKey: getListBookingsQueryKey() });
+      invalidateBookingViews();
     } catch {
       toast.error("Failed to cancel series");
     }
