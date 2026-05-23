@@ -4,5 +4,8 @@ export const modules: ModuleMap = {
   "./components/mockups/room-card-redesign/Current.tsx": () => import("../components/mockups/room-card-redesign/Current.tsx"),
   "./components/mockups/room-card-redesign/Dense.tsx": () => import("../components/mockups/room-card-redesign/Dense.tsx"),
   "./components/mockups/room-card-redesign/Editorial.tsx": () => import("../components/mockups/room-card-redesign/Editorial.tsx"),
+  "./components/mockups/room-card-redesign/EditorialDirectory.tsx": () => import("../components/mockups/room-card-redesign/EditorialDirectory.tsx"),
+  "./components/mockups/room-card-redesign/EditorialList.tsx": () => import("../components/mockups/room-card-redesign/EditorialList.tsx"),
+  "./components/mockups/room-card-redesign/EditorialRefined.tsx": () => import("../components/mockups/room-card-redesign/EditorialRefined.tsx"),
   "./components/mockups/room-card-redesign/Visual.tsx": () => import("../components/mockups/room-card-redesign/Visual.tsx")
 };
