@@ -98,7 +98,7 @@ export default function Home() {
                 className="group overflow-hidden border-transparent bg-primary text-primary-foreground hover:ring-2 hover:ring-accent/60 transition-all animate-in fade-in slide-in-from-bottom-8 fill-mode-both p-0 gap-0"
                 style={{ animationDelay: `${i * 50}ms` }}
               >
-                <div className="h-2 bg-secondary" />
+                <div className="h-2 bg-accent" />
                 <CardHeader className="pt-6">
                   <div className="flex justify-between items-start gap-2">
                     <CardTitle className="text-xl text-primary-foreground group-hover:text-accent transition-colors">{room.displayName}</CardTitle>
