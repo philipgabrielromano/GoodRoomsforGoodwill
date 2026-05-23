@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "7c_YFeY0b5I3C0KQ_5Nge"
+uri = "file://artifacts/mockup-sandbox/public/images/room-visual.jpg"
+type = "image"
+title = "High quality bright modern conference room with glass walls and large table."
