@@ -52,6 +52,7 @@ export default function Home() {
   const isEmailSearch = EMAIL_RE.test(debouncedSearch);
 
   const grouped = useMemo(() => {
+    const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
     const map = new Map<string, Room[]>();
     for (const room of displayRooms) {
       const key = (room.building && room.building.trim()) || NO_BUILDING;
@@ -59,7 +60,14 @@ export default function Home() {
       list.push(room);
       map.set(key, list);
     }
-    return Array.from(map.entries());
+    for (const list of map.values()) {
+      list.sort((a, b) => collator.compare(a.displayName, b.displayName));
+    }
+    return Array.from(map.entries()).sort(([a], [b]) => {
+      if (a === NO_BUILDING) return 1;
+      if (b === NO_BUILDING) return -1;
+      return collator.compare(a, b);
+    });
   }, [displayRooms]);
 
   if (authLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
