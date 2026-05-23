@@ -184,4 +184,35 @@
     color: hsl(var(--muted-foreground));
     pointer-events: none;
   }
+
+}
+
+/* Frosted-glass surfaces used by the app header.
+   Reusable on any element: sticky bars, modals, toolbars, dropdowns, etc.
+   - `.glass`       — frosted background using the page background token
+   - `.glass-card`  — frosted background using the card token (for popovers/menus)
+   Both gracefully degrade to a solid color when backdrop-filter is unsupported.
+   Defined in `@layer components` so Tailwind utility classes like `bg-*` on
+   the same element can still override the background when intended. */
+@layer components {
+  .glass {
+    background-color: hsl(var(--background) / 0.95);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+    .glass {
+      background-color: hsl(var(--background) / 0.6);
+    }
+  }
+  .glass-card {
+    background-color: hsl(var(--card) / 0.95);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+  }
+  @supports (backdrop-filter: blur(8px)) or (-webkit-backdrop-filter: blur(8px)) {
+    .glass-card {
+      background-color: hsl(var(--card) / 0.85);
+    }
+  }
 }
