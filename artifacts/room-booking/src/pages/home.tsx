@@ -95,30 +95,36 @@ export default function Home() {
             return (
               <Card
                 key={isGraphOnly ? room.mailboxAddress : room.id}
-                className="group overflow-hidden border-border/50 hover:border-primary/50 transition-colors animate-in fade-in slide-in-from-bottom-8 fill-mode-both"
+                className="group overflow-hidden border-transparent bg-primary text-primary-foreground hover:ring-2 hover:ring-accent/60 transition-all animate-in fade-in slide-in-from-bottom-8 fill-mode-both p-0 gap-0"
                 style={{ animationDelay: `${i * 50}ms` }}
               >
-                <div className="h-2 bg-gradient-to-r from-primary to-accent" />
-                <CardHeader>
+                <div className="h-2 bg-accent" />
+                <CardHeader className="pt-6">
                   <div className="flex justify-between items-start gap-2">
-                    <CardTitle className="text-xl group-hover:text-primary transition-colors">{room.displayName}</CardTitle>
+                    <CardTitle className="text-xl text-primary-foreground group-hover:text-accent transition-colors">{room.displayName}</CardTitle>
                     {isGraphOnly ? (
-                      <Badge variant="outline" className="shrink-0 text-xs">
+                      <Badge variant="outline" className="shrink-0 text-xs bg-transparent border-primary-foreground/30 text-primary-foreground">
                         <Mail className="h-3 w-3 mr-1" />
                         M365
                       </Badge>
                     ) : (
-                      <Badge variant={room.active ? "default" : "secondary"}>
+                      <Badge
+                        className={`shrink-0 text-xs ${
+                          room.active
+                            ? "bg-accent text-accent-foreground border-transparent"
+                            : "bg-primary-foreground/10 text-primary-foreground/70 border-primary-foreground/20"
+                        }`}
+                      >
                         {room.active ? "Available" : "Offline"}
                       </Badge>
                     )}
                   </div>
-                  <CardDescription className="line-clamp-2 min-h-[40px]">
+                  <CardDescription className="line-clamp-2 min-h-[40px] text-primary-foreground/70">
                     {room.description || (isGraphOnly ? "Found in Microsoft 365 directory. Ask an admin to add it to the booking system." : "No description provided.")}
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+                  <div className="flex flex-wrap gap-4 text-sm text-primary-foreground/80">
                     {room.capacity > 0 && (
                       <div className="flex items-center gap-1.5">
                         <Users className="h-4 w-4" />
@@ -145,14 +151,18 @@ export default function Home() {
                     )}
                   </div>
                 </CardContent>
-                <CardFooter>
+                <CardFooter className="pb-6">
                   {isGraphOnly ? (
-                    <Button variant="outline" className="w-full" disabled>
+                    <Button
+                      variant="outline"
+                      className="w-full bg-transparent border-primary-foreground/30 text-primary-foreground/70 hover:bg-primary-foreground/10 hover:text-primary-foreground"
+                      disabled
+                    >
                       Not in booking system — contact admin
                     </Button>
                   ) : (
                     <Button
-                      className="w-full font-medium"
+                      className="w-full font-medium bg-accent text-accent-foreground hover:bg-accent/90 border-transparent"
                       disabled={!room.active}
                       onClick={() => setLocation(`/rooms/${room.id}`)}
                     >
