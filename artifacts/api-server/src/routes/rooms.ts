@@ -13,6 +13,7 @@ import {
   GetRoomStatsResponse,
 } from "@workspace/api-zod";
 import { getRoomCalendarEvents, verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
+import { requireAuth } from "../middlewares/auth";
 import { fromZonedTime } from "date-fns-tz";
 
 const APP_TIMEZONE = "America/New_York";
@@ -43,7 +44,7 @@ router.get("/rooms", async (_req, res): Promise<void> => {
 // GET /rooms/search — Search rooms (must be before /rooms/:id)
 // When the query looks like an email address and Graph is configured, also verifies
 // the mailbox against Microsoft Places and returns the result even if not in local DB.
-router.get("/rooms/search", async (req, res): Promise<void> => {
+router.get("/rooms/search", requireAuth, async (req, res): Promise<void> => {
   const parsed = SearchRoomsQueryParams.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.message });
@@ -96,7 +97,7 @@ router.get("/rooms/search", async (req, res): Promise<void> => {
 });
 
 // GET /rooms/availability — Get room availability for a date
-router.get("/rooms/availability", async (req, res): Promise<void> => {
+router.get("/rooms/availability", requireAuth, async (req, res): Promise<void> => {
   // Coerce date string → Date before Zod validation (query params are always strings)
   const rawQuery = {
     ...req.query,
@@ -230,7 +231,7 @@ router.get("/rooms/availability", async (req, res): Promise<void> => {
 
 // GET /rooms/:id/availability?date= — Availability by path param (canonical route)
 // Delegates to the same logic as /rooms/availability?roomId=&date= but with id in the path.
-router.get("/rooms/:id/availability", async (req, res): Promise<void> => {
+router.get("/rooms/:id/availability", requireAuth, async (req, res): Promise<void> => {
   const idNum = parseInt(req.params.id, 10);
   if (isNaN(idNum)) {
     res.status(400).json({ error: "Invalid room id" });

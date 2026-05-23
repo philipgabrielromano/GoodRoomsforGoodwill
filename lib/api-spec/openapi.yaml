@@ -146,6 +146,8 @@ paths:
       operationId: searchRooms
       tags: [rooms]
       summary: Search rooms by name or mailbox address
+      security:
+        - BearerAuth: []
       parameters:
         - name: q
           in: query
@@ -161,6 +163,8 @@ paths:
                 type: array
                 items:
                   $ref: "#/components/schemas/Room"
+        "401":
+          description: Unauthorized
 
   /rooms/{id}:
     get:
@@ -188,6 +192,8 @@ paths:
       operationId: getRoomAvailability
       tags: [rooms]
       summary: Get free/busy slots for a room on a given date
+      security:
+        - BearerAuth: []
       parameters:
         - name: roomId
           in: query
@@ -208,6 +214,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RoomAvailability"
+        "401":
+          description: Unauthorized
         "404":
           description: Not found
 
@@ -1470,7 +1478,7 @@ components:
             $ref: "#/components/schemas/TimeSlot"
         conflicts:
           type: array
-          description: All confirmed bookings / calendar events that block time on this date, with their title and full time range (excluding buffer). Used by clients to show what is taking each slot.
+          description: All confirmed bookings / calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication.
           items:
             type: object
             required: [title, start, end]
