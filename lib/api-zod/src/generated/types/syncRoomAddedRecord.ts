@@ -10,4 +10,6 @@ export interface SyncRoomAddedRecord {
   displayName: string;
   mailboxAddress: string;
   capacity: number;
+  building: string | null;
+  floor: string | null;
 }

@@ -8,4 +8,6 @@
 
 export interface UserLogin {
   email: string;
+  /** @minLength 8 */
+  password: string;
 }

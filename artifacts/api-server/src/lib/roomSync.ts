@@ -7,6 +7,8 @@ export type SyncRoomEntry = {
   displayName: string;
   mailboxAddress: string;
   capacity: number;
+  building: string | null;
+  floor: string | null;
 };
 
 export type SyncRoomUpdate = {
@@ -16,6 +18,10 @@ export type SyncRoomUpdate = {
   displayNameAfter: string;
   capacityBefore: number;
   capacityAfter: number;
+  buildingBefore: string | null;
+  buildingAfter: string | null;
+  floorBefore: string | null;
+  floorAfter: string | null;
   reactivated: boolean;
 };
 
@@ -79,13 +85,28 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
     );
   }
 
-  const tenantByAddr = new Map<string, { displayName: string; mailboxAddress: string; capacity: number | null }>();
+  const tenantByAddr = new Map<string, {
+    displayName: string;
+    mailboxAddress: string;
+    capacity: number | null;
+    building: string | null;
+    floor: string | null;
+  }>();
   for (const p of places) {
     if (!p.emailAddress) continue;
+    const building = typeof p.building === "string" && p.building.trim() ? p.building.trim() : null;
+    let floor: string | null = null;
+    if (typeof p.floorLabel === "string" && p.floorLabel.trim()) {
+      floor = p.floorLabel.trim();
+    } else if (typeof p.floorNumber === "number" && Number.isFinite(p.floorNumber)) {
+      floor = String(p.floorNumber);
+    }
     tenantByAddr.set(p.emailAddress.toLowerCase(), {
       displayName: p.displayName || p.emailAddress,
       mailboxAddress: p.emailAddress,
       capacity: typeof p.capacity === "number" && p.capacity > 0 ? p.capacity : null,
+      building,
+      floor,
     });
   }
 
@@ -93,14 +114,16 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
   const existingByAddr = new Map<string, typeof existing[number]>();
   for (const r of existing) existingByAddr.set(r.mailboxAddress.toLowerCase(), r);
 
-  const toAdd: { displayName: string; mailboxAddress: string; capacity: number }[] = [];
+  const toAdd: { displayName: string; mailboxAddress: string; capacity: number; building: string | null; floor: string | null }[] = [];
   const toUpdate: {
     id: number;
     mailboxAddress: string;
     displayName?: string;
     capacity?: number;
+    building?: string | null;
+    floor?: string | null;
     reactivated: boolean;
-    before: { displayName: string; capacity: number; active: boolean };
+    before: { displayName: string; capacity: number; building: string | null; floor: string | null; active: boolean };
   }[] = [];
   const toDeactivate: typeof existing = [];
 
@@ -111,22 +134,37 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
         displayName: t.displayName,
         mailboxAddress: t.mailboxAddress,
         capacity: t.capacity ?? 10,
+        building: t.building,
+        floor: t.floor,
       });
       continue;
     }
     const newName = t.displayName;
     const newCapacity = t.capacity ?? local.capacity;
+    // Only overwrite building/floor when M365 provides a value; preserve manual edits otherwise.
+    const newBuilding = t.building ?? local.building;
+    const newFloor = t.floor ?? local.floor;
     const nameChanged = newName !== local.displayName;
     const capacityChanged = newCapacity !== local.capacity;
+    const buildingChanged = newBuilding !== local.building;
+    const floorChanged = newFloor !== local.floor;
     const reactivated = !local.active;
-    if (nameChanged || capacityChanged || reactivated) {
+    if (nameChanged || capacityChanged || buildingChanged || floorChanged || reactivated) {
       toUpdate.push({
         id: local.id,
         mailboxAddress: local.mailboxAddress,
         displayName: nameChanged ? newName : undefined,
         capacity: capacityChanged ? newCapacity : undefined,
+        building: buildingChanged ? newBuilding : undefined,
+        floor: floorChanged ? newFloor : undefined,
         reactivated,
-        before: { displayName: local.displayName, capacity: local.capacity, active: local.active },
+        before: {
+          displayName: local.displayName,
+          capacity: local.capacity,
+          building: local.building,
+          floor: local.floor,
+          active: local.active,
+        },
       });
     }
   }
@@ -141,6 +179,8 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
     displayName: r.displayName,
     mailboxAddress: r.mailboxAddress,
     capacity: r.capacity,
+    building: r.building,
+    floor: r.floor,
   }));
   const planUpdated: SyncRoomUpdate[] = toUpdate.map(u => ({
     id: u.id,
@@ -149,6 +189,10 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
     displayNameAfter: u.displayName ?? u.before.displayName,
     capacityBefore: u.before.capacity,
     capacityAfter: u.capacity ?? u.before.capacity,
+    buildingBefore: u.before.building,
+    buildingAfter: u.building !== undefined ? u.building : u.before.building,
+    floorBefore: u.before.floor,
+    floorAfter: u.floor !== undefined ? u.floor : u.before.floor,
     reactivated: u.reactivated,
   }));
   const planDeactivated: SyncRoomDeactivated[] = toDeactivate.map(r => ({
@@ -181,6 +225,8 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
       capacity: r.capacity,
       bufferMinutes: 15,
       active: true,
+      building: r.building,
+      floor: r.floor,
       setupOptions: ["boardroom", "classroom", "u-shape", "theatre"],
     }));
     addedRows = await db
@@ -194,6 +240,8 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
     const patch: Partial<typeof roomsTable.$inferInsert> = {};
     if (u.displayName !== undefined) patch.displayName = u.displayName;
     if (u.capacity !== undefined) patch.capacity = u.capacity;
+    if (u.building !== undefined) patch.building = u.building;
+    if (u.floor !== undefined) patch.floor = u.floor;
     if (u.reactivated) patch.active = true;
     if (Object.keys(patch).length === 0) continue;
     const [row] = await db.update(roomsTable).set(patch).where(eq(roomsTable.id, u.id)).returning();
@@ -229,6 +277,8 @@ export async function syncRoomsFromM365(opts: { dryRun: boolean }): Promise<Sync
       displayName: r.displayName,
       mailboxAddress: r.mailboxAddress,
       capacity: r.capacity,
+      building: r.building,
+      floor: r.floor,
     })),
     updatedRooms: planUpdated.filter(u => updatedRows.some(r => r.id === u.id)),
     deactivatedRooms: deactivatedRows.map(r => ({

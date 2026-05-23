@@ -72,6 +72,9 @@ export interface GraphPlace {
   displayName: string;
   emailAddress: string;
   capacity?: number;
+  building?: string;
+  floorLabel?: string;
+  floorNumber?: number;
 }
 
 /**

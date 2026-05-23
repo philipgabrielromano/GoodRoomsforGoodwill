@@ -170,6 +170,8 @@ export interface SyncRoomAddedRecord {
   displayName: string;
   mailboxAddress: string;
   capacity: number;
+  building: string | null;
+  floor: string | null;
 }
 
 export interface SyncRoomUpdatedRecord {
@@ -179,6 +181,10 @@ export interface SyncRoomUpdatedRecord {
   displayNameAfter: string;
   capacityBefore: number;
   capacityAfter: number;
+  buildingBefore: string | null;
+  buildingAfter: string | null;
+  floorBefore: string | null;
+  floorAfter: string | null;
   /** True when this update is also reactivating a previously deactivated room. */
   reactivated: boolean;
 }
@@ -223,7 +229,7 @@ export interface RoomAvailability {
   date: string;
   bufferMinutes: number;
   slots: TimeSlot[];
-  /** All confirmed bookings / calendar events that block time on this date, with their title and full time range (excluding buffer). Used by clients to show what is taking each slot. */
+  /** All confirmed bookings / calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication. */
   conflicts: RoomAvailabilityConflictsItem[];
 }
 

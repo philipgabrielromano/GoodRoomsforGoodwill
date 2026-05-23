@@ -20,12 +20,14 @@ export const HealthCheckResponse = zod.object({
  * @summary Register a non-tenant user (account requires admin approval)
  */
 
+export const registerUserBodyPasswordMin = 8;
+
 
 
 export const RegisterUserBody = zod.object({
   "name": zod.string().min(1),
   "email": zod.string().email(),
-  "password": zod.string().min(8),
+  "password": zod.string().min(registerUserBodyPasswordMin),
   "company": zod.string().optional(),
   "phone": zod.string().nullish()
 })
@@ -34,9 +36,13 @@ export const RegisterUserBody = zod.object({
 /**
  * @summary Login a non-tenant user by email
  */
+export const loginUserBodyPasswordMin = 8;
+
+
+
 export const LoginUserBody = zod.object({
   "email": zod.string().email(),
-  "password": zod.string().min(8)
+  "password": zod.string().min(loginUserBodyPasswordMin)
 })
 
 export const LoginUserResponse = zod.object({
@@ -169,7 +175,7 @@ export const GetRoomAvailabilityResponse = zod.object({
   "start": zod.coerce.date(),
   "end": zod.coerce.date(),
   "bookingId": zod.number().nullish()
-})).describe('All confirmed bookings \/ calendar events that block time on this date, with their title and full time range (excluding buffer). Used by clients to show what is taking each slot.')
+})).describe('All confirmed bookings \/ calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication.')
 })
 
 
@@ -585,7 +591,9 @@ export const SyncRoomsFromM365Response = zod.object({
   "addedRooms": zod.array(zod.object({
   "displayName": zod.string(),
   "mailboxAddress": zod.string(),
-  "capacity": zod.number()
+  "capacity": zod.number(),
+  "building": zod.string().nullable(),
+  "floor": zod.string().nullable()
 })),
   "updatedRooms": zod.array(zod.object({
   "id": zod.number(),
@@ -594,6 +602,10 @@ export const SyncRoomsFromM365Response = zod.object({
   "displayNameAfter": zod.string(),
   "capacityBefore": zod.number(),
   "capacityAfter": zod.number(),
+  "buildingBefore": zod.string().nullable(),
+  "buildingAfter": zod.string().nullable(),
+  "floorBefore": zod.string().nullable(),
+  "floorAfter": zod.string().nullable(),
   "reactivated": zod.boolean().describe('True when this update is also reactivating a previously deactivated room.')
 })),
   "deactivatedRooms": zod.array(zod.object({

@@ -1420,6 +1420,11 @@ function RoomsManager() {
                           <div className="min-w-0">
                             <div className="font-medium truncate">{r.displayName}</div>
                             <div className="text-xs text-muted-foreground truncate">{r.mailboxAddress}</div>
+                            {(r.building || r.floor) && (
+                              <div className="text-xs text-muted-foreground truncate mt-0.5">
+                                {[r.building, r.floor ? `Floor ${r.floor}` : null].filter(Boolean).join(" · ")}
+                              </div>
+                            )}
                           </div>
                           <Badge variant="outline" className="text-xs whitespace-nowrap">cap {r.capacity}</Badge>
                         </li>
@@ -1444,6 +1449,12 @@ function RoomsManager() {
                             )}
                             {u.capacityBefore !== u.capacityAfter && (
                               <div>Capacity: <span className="line-through text-muted-foreground">{u.capacityBefore}</span> → <span className="font-medium">{u.capacityAfter}</span></div>
+                            )}
+                            {u.buildingBefore !== u.buildingAfter && (
+                              <div>Building: <span className="line-through text-muted-foreground">{u.buildingBefore ?? "—"}</span> → <span className="font-medium">{u.buildingAfter ?? "—"}</span></div>
+                            )}
+                            {u.floorBefore !== u.floorAfter && (
+                              <div>Floor: <span className="line-through text-muted-foreground">{u.floorBefore ?? "—"}</span> → <span className="font-medium">{u.floorAfter ?? "—"}</span></div>
                             )}
                             {u.reactivated && (
                               <div className="text-green-700 dark:text-green-400">Will be reactivated.</div>

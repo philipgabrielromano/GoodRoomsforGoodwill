@@ -13,6 +13,10 @@ export interface SyncRoomUpdatedRecord {
   displayNameAfter: string;
   capacityBefore: number;
   capacityAfter: number;
+  buildingBefore: string | null;
+  buildingAfter: string | null;
+  floorBefore: string | null;
+  floorAfter: string | null;
   /** True when this update is also reactivating a previously deactivated room. */
   reactivated: boolean;
 }

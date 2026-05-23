@@ -559,7 +559,7 @@ export const getSearchRoomsQueryKey = (params?: SearchRoomsParams,) => {
     }
 
 
-export const getSearchRoomsQueryOptions = <TData = Awaited<ReturnType<typeof searchRooms>>, TError = ErrorType<unknown>>(params: SearchRoomsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchRooms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getSearchRoomsQueryOptions = <TData = Awaited<ReturnType<typeof searchRooms>>, TError = ErrorType<void>>(params: SearchRoomsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchRooms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -578,14 +578,14 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type SearchRoomsQueryResult = NonNullable<Awaited<ReturnType<typeof searchRooms>>>
-export type SearchRoomsQueryError = ErrorType<unknown>
+export type SearchRoomsQueryError = ErrorType<void>
 
 
 /**
  * @summary Search rooms by name or mailbox address
  */
 
-export function useSearchRooms<TData = Awaited<ReturnType<typeof searchRooms>>, TError = ErrorType<unknown>>(
+export function useSearchRooms<TData = Awaited<ReturnType<typeof searchRooms>>, TError = ErrorType<void>>(
  params: SearchRoomsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof searchRooms>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {

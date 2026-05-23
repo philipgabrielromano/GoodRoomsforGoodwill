@@ -1377,7 +1377,7 @@ components:
 
     SyncRoomAddedRecord:
       type: object
-      required: [displayName, mailboxAddress, capacity]
+      required: [displayName, mailboxAddress, capacity, building, floor]
       properties:
         displayName:
           type: string
@@ -1385,10 +1385,16 @@ components:
           type: string
         capacity:
           type: integer
+        building:
+          type: string
+          nullable: true
+        floor:
+          type: string
+          nullable: true
 
     SyncRoomUpdatedRecord:
       type: object
-      required: [id, mailboxAddress, displayNameBefore, displayNameAfter, capacityBefore, capacityAfter, reactivated]
+      required: [id, mailboxAddress, displayNameBefore, displayNameAfter, capacityBefore, capacityAfter, buildingBefore, buildingAfter, floorBefore, floorAfter, reactivated]
       properties:
         id:
           type: integer
@@ -1402,6 +1408,18 @@ components:
           type: integer
         capacityAfter:
           type: integer
+        buildingBefore:
+          type: string
+          nullable: true
+        buildingAfter:
+          type: string
+          nullable: true
+        floorBefore:
+          type: string
+          nullable: true
+        floorAfter:
+          type: string
+          nullable: true
         reactivated:
           type: boolean
           description: True when this update is also reactivating a previously deactivated room.
