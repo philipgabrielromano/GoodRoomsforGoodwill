@@ -1,14 +1,24 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useListRooms, useSearchRooms, getSearchRoomsQueryKey } from "@workspace/api-client-react";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Users, Building, Layers, Search, Loader2, Mail } from "lucide-react";
+import { Search, Loader2, Mail } from "lucide-react";
 import { Input } from "@/components/ui/input";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NO_BUILDING = "Other";
+
+type Room = {
+  id: number;
+  displayName: string;
+  description?: string | null;
+  capacity: number;
+  building?: string | null;
+  floor?: string | null;
+  active: boolean;
+  mailboxAddress?: string | null;
+};
 
 export default function Home() {
   const { user, isLoading: authLoading } = useAuth();
@@ -37,17 +47,23 @@ export default function Home() {
     if (!authLoading && !user) setLocation("/login");
   }, [user, authLoading, setLocation]);
 
+  const isLoading = searchEnabled ? searchLoading : allLoading;
+  const displayRooms = (searchEnabled ? (searchResults ?? []) : (allRooms ?? [])) as Room[];
+  const isEmailSearch = EMAIL_RE.test(debouncedSearch);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, Room[]>();
+    for (const room of displayRooms) {
+      const key = (room.building && room.building.trim()) || NO_BUILDING;
+      const list = map.get(key) ?? [];
+      list.push(room);
+      map.set(key, list);
+    }
+    return Array.from(map.entries());
+  }, [displayRooms]);
+
   if (authLoading) return <div className="flex justify-center p-8"><Loader2 className="h-8 w-8 animate-spin" /></div>;
   if (!user) return null;
-
-  const isLoading = searchEnabled ? searchLoading : allLoading;
-
-  // When searching, use API results; otherwise show all rooms with client-side filter removed
-  const displayRooms = searchEnabled
-    ? (searchResults ?? [])
-    : (allRooms ?? []);
-
-  const isEmailSearch = EMAIL_RE.test(debouncedSearch);
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
@@ -74,13 +90,13 @@ export default function Home() {
       )}
 
       {isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1, 2, 3, 4, 5, 6].map(i => (
-            <div key={i} className="h-64 rounded-xl bg-muted animate-pulse" />
+        <div className="flex flex-col gap-3">
+          {[1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="h-24 rounded-md bg-muted animate-pulse" />
           ))}
         </div>
       ) : displayRooms.length === 0 ? (
-        <div className="text-center py-20 border rounded-xl border-dashed bg-card/50">
+        <div className="text-center py-20 border rounded-md border-dashed bg-card/50">
           <h3 className="text-lg font-medium">No spaces found</h3>
           <p className="text-muted-foreground mt-2">
             {isEmailSearch
@@ -89,90 +105,137 @@ export default function Home() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {displayRooms.map((room, i) => {
-            const isGraphOnly = room.id === -1;
-            return (
-              <Card
-                key={isGraphOnly ? room.mailboxAddress : room.id}
-                className="group overflow-hidden border-transparent bg-primary text-primary-foreground hover:ring-2 hover:ring-accent/60 transition-all animate-in fade-in slide-in-from-bottom-8 fill-mode-both p-0 gap-0"
-                style={{ animationDelay: `${i * 50}ms` }}
-              >
-                <div className="h-2 bg-accent" />
-                <CardHeader className="pt-6">
-                  <div className="flex justify-between items-start gap-2">
-                    <CardTitle className="text-xl text-primary-foreground group-hover:text-accent transition-colors">{room.displayName}</CardTitle>
-                    {isGraphOnly ? (
-                      <Badge variant="outline" className="shrink-0 text-xs bg-transparent border-primary-foreground/30 text-primary-foreground">
-                        <Mail className="h-3 w-3 mr-1" />
-                        M365
-                      </Badge>
-                    ) : (
-                      <Badge
-                        className={`shrink-0 text-xs ${
-                          room.active
-                            ? "bg-secondary text-secondary-foreground border-transparent"
-                            : "bg-primary-foreground/10 text-primary-foreground/70 border-primary-foreground/20"
-                        }`}
-                      >
-                        {room.active ? "Available" : "Offline"}
-                      </Badge>
-                    )}
-                  </div>
-                  <CardDescription className="line-clamp-2 min-h-[40px] text-primary-foreground/70">
-                    {room.description || (isGraphOnly ? "Found in Microsoft 365 directory. Ask an admin to add it to the booking system." : "No description provided.")}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="flex flex-wrap gap-4 text-sm text-primary-foreground/80">
-                    {room.capacity > 0 && (
-                      <div className="flex items-center gap-1.5">
-                        <Users className="h-4 w-4" />
-                        <span>{room.capacity} seats</span>
-                      </div>
-                    )}
-                    {room.building && (
-                      <div className="flex items-center gap-1.5">
-                        <Building className="h-4 w-4" />
-                        <span>{room.building}</span>
-                      </div>
-                    )}
-                    {room.floor && (
-                      <div className="flex items-center gap-1.5">
-                        <Layers className="h-4 w-4" />
-                        <span>Floor {room.floor}</span>
-                      </div>
-                    )}
-                    {isGraphOnly && (
-                      <div className="flex items-center gap-1.5 font-mono text-xs">
-                        <Mail className="h-4 w-4" />
-                        <span>{room.mailboxAddress}</span>
-                      </div>
-                    )}
-                  </div>
-                </CardContent>
-                <CardFooter className="pb-6">
-                  {isGraphOnly ? (
-                    <Button
-                      variant="outline"
-                      className="w-full bg-transparent border-primary-foreground/30 text-primary-foreground/70 hover:bg-primary-foreground/10 hover:text-primary-foreground"
-                      disabled
+        <div className="flex flex-col gap-12">
+          {grouped.map(([building, rooms], groupIdx) => (
+            <section
+              key={building}
+              className="animate-in fade-in slide-in-from-bottom-4 duration-500 fill-mode-both"
+              style={{ animationDelay: `${groupIdx * 60}ms` }}
+            >
+              <h3 className="text-xs font-black uppercase tracking-widest text-muted-foreground/70 mb-3 flex items-center gap-3">
+                <span>{building}</span>
+                <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                <span>{rooms.length} {rooms.length === 1 ? "room" : "rooms"}</span>
+              </h3>
+
+              <div className="border-t border-border/70 flex flex-col">
+                {rooms.map((room, i) => {
+                  const isGraphOnly = room.id === -1;
+                  const isAvailable = !isGraphOnly && room.active;
+                  const isOffline = !isGraphOnly && !room.active;
+
+                  const stripe = isAvailable
+                    ? "bg-primary"
+                    : isGraphOnly
+                      ? "bg-accent"
+                      : "bg-muted";
+
+                  const clickable = isAvailable;
+
+                  return (
+                    <div
+                      key={isGraphOnly ? room.mailboxAddress ?? `graph-${i}` : room.id}
+                      className={`group relative flex flex-col md:flex-row md:items-center gap-6 py-5 border-b border-border/70 transition-colors ${
+                        clickable ? "hover:bg-accent/5" : ""
+                      }`}
                     >
-                      Not in booking system — contact admin
-                    </Button>
-                  ) : (
-                    <Button
-                      className="w-full font-medium bg-secondary text-secondary-foreground hover:bg-secondary/90 border-transparent"
-                      disabled={!room.active}
-                      onClick={() => setLocation(`/rooms/${room.id}`)}
-                    >
-                      Book Now
-                    </Button>
-                  )}
-                </CardFooter>
-              </Card>
-            );
-          })}
+                      <div
+                        aria-hidden="true"
+                        className={`absolute left-0 top-0 bottom-0 w-[4px] ${stripe} opacity-80 group-hover:opacity-100 transition-opacity`}
+                      />
+
+                      <div className="pl-6 flex-1 pr-4 min-w-0">
+                        <div className="flex items-center gap-3 mb-1 flex-wrap">
+                          {clickable ? (
+                            <button
+                              type="button"
+                              onClick={() => setLocation(`/rooms/${room.id}`)}
+                              className="text-left text-xl md:text-2xl font-black text-foreground tracking-tight truncate hover:text-primary focus:outline-none focus-visible:text-primary transition-colors"
+                            >
+                              {room.displayName}
+                            </button>
+                          ) : (
+                            <h2 className="text-xl md:text-2xl font-black text-foreground tracking-tight truncate">
+                              {room.displayName}
+                            </h2>
+                          )}
+                          {isGraphOnly && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-accent/20 text-foreground/80 inline-flex items-center gap-1">
+                              <Mail className="h-3 w-3" /> M365
+                            </span>
+                          )}
+                          {isOffline && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-muted text-muted-foreground">
+                              Offline
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-muted-foreground max-w-2xl leading-relaxed line-clamp-2">
+                          {room.description || (isGraphOnly
+                            ? "Found in Microsoft 365 directory. Ask an admin to add it to the booking system."
+                            : "No description provided.")}
+                        </p>
+                        {isGraphOnly && room.mailboxAddress && (
+                          <p className="font-mono text-xs text-muted-foreground/80 mt-1 truncate">
+                            {room.mailboxAddress}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pl-6 md:pl-0 grid grid-cols-3 gap-6 md:w-[280px] shrink-0">
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 mb-0.5">Seats</div>
+                          <div className="font-bold text-foreground/80 tabular-nums">
+                            {room.capacity > 0 ? room.capacity : "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 mb-0.5">Floor</div>
+                          <div className="font-bold text-foreground/80 tabular-nums">
+                            {room.floor || "—"}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/70 mb-0.5">Building</div>
+                          <div className="font-bold text-foreground/80 truncate" title={room.building ?? ""}>
+                            {room.building ? room.building.split("—")[0].trim() : "—"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pl-6 md:pl-0 md:w-36 shrink-0 flex md:justify-end">
+                        {isGraphOnly ? (
+                          <Button
+                            variant="outline"
+                            disabled
+                            className="w-full md:w-auto h-9 text-xs font-bold uppercase tracking-wider"
+                            title="Not in booking system — contact admin"
+                          >
+                            Contact admin
+                          </Button>
+                        ) : isOffline ? (
+                          <Button
+                            variant="outline"
+                            disabled
+                            className="w-full md:w-auto h-9 text-xs font-bold uppercase tracking-wider"
+                          >
+                            Unavailable
+                          </Button>
+                        ) : (
+                          <Button
+                            className="w-full md:w-auto h-9 text-xs font-bold uppercase tracking-wider bg-secondary text-secondary-foreground hover:bg-secondary/90 shadow-sm hover:shadow-md transition-all"
+                            onClick={() => setLocation(`/rooms/${room.id}`)}
+                          >
+                            Book Now
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
     </div>
