@@ -217,7 +217,7 @@ export function WeekAvailability({
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        Click any free slot for a quick 30-minute pick — or use the picker below to choose a custom range. Times in Eastern Time.
+        Click any free slot to start a 30-minute meeting — adjust the length in the “When” panel below. Times in Eastern Time.
       </p>
     </div>
   );
