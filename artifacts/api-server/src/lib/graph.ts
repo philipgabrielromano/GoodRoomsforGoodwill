@@ -428,6 +428,11 @@ export async function deleteRoomEvent(
 /**
  * Send a notification email via Graph sendMail.
  * Requires MS_SENDER_EMAIL to be configured.
+ *
+ * The content string is converted into branded HTML (with the configured
+ * logo, colors, app name, and footer) using the email template. The first
+ * line of `content` is treated as a greeting if it ends with a comma, and
+ * blank-line-separated blocks become individual paragraphs.
  */
 export async function sendNotificationEmail(
   toName: string,
@@ -440,6 +445,64 @@ export async function sendNotificationEmail(
     return;
   }
 
+  // Lazy imports to avoid a circular dependency at module load.
+  const { db, brandingTable } = await import("@workspace/db");
+  const { renderBrandedEmail } = await import("./emailTemplate");
+
+  const [branding] = await db.select().from(brandingTable).limit(1);
+
+  // Parse the legacy plain-text content into structured pieces so it lays
+  // out nicely in HTML. Greeting line (ending in a comma) is split off,
+  // indented "  Key: Value" lines become a details table, blank-line groups
+  // become paragraphs, and the trailing line becomes the outro.
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  let greeting: string | undefined;
+  if (lines.length > 0 && /,\s*$/.test(lines[0]) && lines[0].length < 80) {
+    greeting = lines.shift()!.trim();
+    while (lines.length > 0 && lines[0].trim() === "") lines.shift();
+  }
+
+  const paragraphs: string[] = [];
+  const details: Array<{ label: string; value: string }> = [];
+  let buffer: string[] = [];
+  const flush = () => {
+    if (buffer.length > 0) {
+      paragraphs.push(buffer.join(" ").trim());
+      buffer = [];
+    }
+  };
+  for (const raw of lines) {
+    const line = raw.replace(/\s+$/, "");
+    if (line.trim() === "") {
+      flush();
+      continue;
+    }
+    const indentedKv = /^\s{2,}([^:]{1,60}):\s+(.+)$/.exec(line);
+    if (indentedKv && buffer.length === 0) {
+      details.push({ label: indentedKv[1].trim(), value: indentedKv[2].trim() });
+      continue;
+    }
+    buffer.push(line.trim());
+  }
+  flush();
+
+  // If the last paragraph reads like a closing line ("If you have questions…"),
+  // promote it to `outro` so it visually separates from the body.
+  let outro: string | undefined;
+  if (paragraphs.length > 0) {
+    const last = paragraphs[paragraphs.length - 1];
+    if (/^(if you have|please|thanks|welcome)/i.test(last) && last.length < 240) {
+      outro = paragraphs.pop();
+    }
+  }
+
+  const { html, text } = renderBrandedEmail(branding ?? null, subject, {
+    greeting,
+    paragraphs,
+    details: details.length > 0 ? details : undefined,
+    outro,
+  });
+
   try {
     await graphRequest<void>(
       "POST",
@@ -447,7 +510,7 @@ export async function sendNotificationEmail(
       {
         message: {
           subject,
-          body: { contentType: "text", content },
+          body: { contentType: "html", content: html },
           toRecipients: [
             { emailAddress: { name: toName, address: toEmail } },
           ],
@@ -455,6 +518,7 @@ export async function sendNotificationEmail(
         saveToSentItems: false,
       },
     );
+    void text;
   } catch (err) {
     logger.error({ err, toEmail, subject }, "Failed to send notification email");
   }

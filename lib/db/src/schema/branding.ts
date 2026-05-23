@@ -10,6 +10,7 @@ export const brandingTable = pgTable("branding", {
   accentColor2: text("accent_color_2").notNull().default("38 92% 50%"),
   backgroundColor: text("background_color").notNull().default("40 20% 97%"),
   logoUrl: text("logo_url"),
+  emailFooter: text("email_footer"),
 });
 
 export const insertBrandingSchema = createInsertSchema(brandingTable).omit({ id: true });

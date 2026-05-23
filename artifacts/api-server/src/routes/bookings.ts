@@ -2143,10 +2143,34 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
     }
   }
 
-  const [updatedBooking] = await db.select().from(bookingsTable).where(eq(bookingsTable.id, booking.id)).limit(1);
-  const room = seriesRoomMap.get(booking.roomId);
-  const roomName = room?.displayName ?? "Unknown Room";
-  const seriesAttendees = (await loadAttendeesMap([updatedBooking.id])).get(updatedBooking.id) ?? [];
+  // The original anchor booking may have been deleted by a "shorten" or
+  // cadence change above. Re-fetch it; if it's gone, fall back to the
+  // earliest remaining occurrence in the series so the client still gets a
+  // representative booking back. If the entire series is now empty, return
+  // the in-memory pre-mutation row marked as cancelled.
+  let [updatedBooking] = await db
+    .select()
+    .from(bookingsTable)
+    .where(eq(bookingsTable.id, booking.id))
+    .limit(1);
+  if (!updatedBooking) {
+    const [fallback] = await db
+      .select()
+      .from(bookingsTable)
+      .where(
+        and(
+          eq(bookingsTable.recurringGroupId, booking.recurringGroupId),
+          eq(bookingsTable.status, "confirmed"),
+        ),
+      )
+      .orderBy(bookingsTable.startAt)
+      .limit(1);
+    updatedBooking = fallback ?? { ...booking, status: "cancelled" };
+  }
+  const responseRoom = seriesRoomMap.get(updatedBooking.roomId);
+  const roomName = responseRoom?.displayName ?? "Unknown Room";
+  const seriesAttendees =
+    (await loadAttendeesMap([updatedBooking.id])).get(updatedBooking.id) ?? [];
 
   req.log.info(
     { recurringGroupId: booking.recurringGroupId, updatedCount: seriesIds.length, userId: user.id },
