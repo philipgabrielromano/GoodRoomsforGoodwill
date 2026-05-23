@@ -22,11 +22,21 @@ router.get("/directory/search", requireAuth, async (req, res): Promise<void> => 
     req.log.info({ q, count: people.length }, "Directory search completed");
     res.json(people);
   } catch (err) {
-    // 403 typically means the app lacks User.Read.All permission. Log loudly
-    // so admins can diagnose; return an empty list so the UI gracefully falls
-    // back to free-text email entry.
+    const message = err instanceof Error ? err.message : String(err);
     req.log.error({ err, q }, "Directory search failed");
-    res.json([]);
+    // 403 → app registration is missing User.Read.All (or admin consent).
+    // Return 403 with a clear, actionable message so the UI can show it.
+    if (/\b403\b/.test(message) || /Authorization_RequestDenied/i.test(message) || /Insufficient privileges/i.test(message)) {
+      res.status(403).json({
+        error: "Microsoft 365 directory search is not authorized. An admin must grant the Microsoft Graph 'User.Read.All' application permission to the GoodRooms app registration in Azure (Entra ID → App registrations → API permissions → add User.Read.All → Grant admin consent). You can still add attendees by typing their email address.",
+        code: "GRAPH_FORBIDDEN",
+      });
+      return;
+    }
+    res.status(502).json({
+      error: "Could not reach Microsoft 365 directory. You can still add attendees by typing their email address.",
+      code: "GRAPH_UNAVAILABLE",
+    });
   }
 });
 

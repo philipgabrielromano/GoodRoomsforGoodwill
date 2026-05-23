@@ -27,16 +27,27 @@ export function AttendeePicker({ value, onChange, organizerEmail, id }: Attendee
     return () => clearTimeout(t);
   }, [query]);
 
-  const { data: results, isFetching } = useSearchDirectory(
+  const { data: results, isFetching, error: searchError } = useSearchDirectory(
     { q: debouncedQuery },
     {
       query: {
         queryKey: getSearchDirectoryQueryKey({ q: debouncedQuery }),
         enabled: debouncedQuery.length >= 2,
         staleTime: 30 * 1000,
+        retry: false,
       },
     },
   );
+
+  const searchErrorMessage = useMemo(() => {
+    if (!searchError) return null;
+    const e = searchError as { status?: number; data?: { error?: string; code?: string }; message?: string };
+    if (e?.data?.error) return e.data.error;
+    if (e?.status === 403) {
+      return "Microsoft 365 directory search is not authorized for this app. An admin needs to grant 'User.Read.All' to the GoodRooms app registration in Azure. You can still add attendees by typing their email.";
+    }
+    return "Couldn't reach the Microsoft 365 directory. You can still add attendees by typing their email.";
+  }, [searchError]);
 
   // Close suggestion list on outside click.
   useEffect(() => {
@@ -166,6 +177,11 @@ export function AttendeePicker({ value, onChange, organizerEmail, id }: Attendee
 
         {open && trimmed.length >= 2 && (
           <div className="absolute z-20 mt-1 w-full rounded-md border bg-popover shadow-md overflow-hidden">
+            {searchErrorMessage && (
+              <div className="px-3 py-2 text-xs text-destructive border-b bg-destructive/5 leading-snug">
+                {searchErrorMessage}
+              </div>
+            )}
             {filteredResults.length > 0 && (
               <ul className="max-h-56 overflow-y-auto">
                 {filteredResults.map((p) => (
