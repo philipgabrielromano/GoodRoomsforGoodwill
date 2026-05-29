@@ -1,10 +1,16 @@
 import { Router } from "express";
 import { requireAuth } from "../middlewares/auth";
+import type { AuthRequest } from "../middlewares/auth";
 import { searchDirectoryPeople, isGraphConfigured } from "../lib/graph";
 
 const router = Router();
 
 router.get("/directory/search", requireAuth, async (req, res): Promise<void> => {
+  const user = (req as AuthRequest).user;
+  if (!user?.isTenantUser && !user?.isAdmin) {
+    res.status(403).json({ error: "Directory search is restricted to organization members." });
+    return;
+  }
   const q = typeof req.query["q"] === "string" ? req.query["q"].trim() : "";
   if (q.length < 2) {
     res.json([]);

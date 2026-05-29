@@ -1478,6 +1478,7 @@ components:
           type: boolean
         bookingId:
           type: ["integer", "null"]
+          description: "Present only when the slot is covered by a local booking that belongs to the authenticated caller, or for admins. Null otherwise."
 
     RoomAvailability:
       type: object
@@ -1496,13 +1497,14 @@ components:
             $ref: "#/components/schemas/TimeSlot"
         conflicts:
           type: array
-          description: All confirmed bookings / calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication.
+          description: Confirmed bookings / calendar events that block time on this date. For non-admin callers, title is always "Busy" and bookingId is always null to prevent cross-user disclosure of meeting subjects and stable identifiers. Admins receive the actual title and bookingId.
           items:
             type: object
             required: [title, start, end]
             properties:
               title:
                 type: string
+                description: '"Busy" for non-admin callers; actual meeting subject for admins.'
               start:
                 type: string
                 format: date-time
@@ -1511,6 +1513,7 @@ components:
                 format: date-time
               bookingId:
                 type: ["integer", "null"]
+                description: "null for non-admin callers; the local booking id for admins."
 
     RoomStats:
       type: object

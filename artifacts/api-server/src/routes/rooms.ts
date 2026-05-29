@@ -14,6 +14,7 @@ import {
 } from "@workspace/api-zod";
 import { getRoomCalendarEvents, verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
 import { requireAuth } from "../middlewares/auth";
+import type { AuthRequest } from "../middlewares/auth";
 import { fromZonedTime } from "date-fns-tz";
 
 const APP_TIMEZONE = "America/New_York";
@@ -218,12 +219,31 @@ router.get("/rooms/availability", requireAuth, async (req, res): Promise<void> =
     cursor += slotDuration;
   }
 
+  const callerUser = (req as AuthRequest).user;
+  const isAdmin = callerUser?.isAdmin ?? false;
+  const callerEmail = callerUser?.email?.toLowerCase() ?? "";
+
+  const redactedConflicts = conflicts.map(c => ({
+    title: isAdmin ? c.title : "Busy",
+    start: c.start,
+    end: c.end,
+    bookingId: isAdmin ? c.bookingId : null,
+  }));
+
+  const redactedSlots = slots.map(s => {
+    if (isAdmin || s.bookingId == null) return s;
+    const ownerBooking = dayLocalBookings.find(
+      b => b.id === s.bookingId && b.bookedByEmail.toLowerCase() === callerEmail,
+    );
+    return { ...s, bookingId: ownerBooking ? s.bookingId : null };
+  });
+
   const response = GetRoomAvailabilityResponse.parse({
     roomId,
     date: new Date(dateStr),
     bufferMinutes: room.bufferMinutes,
-    slots,
-    conflicts,
+    slots: redactedSlots,
+    conflicts: redactedConflicts,
   });
 
   res.json(response);
@@ -294,7 +314,26 @@ router.get("/rooms/:id/availability", requireAuth, async (req, res): Promise<voi
     slots.push({ start: slotStart.toISOString(), end: slotEnd.toISOString(), available: !isBlocked, bookingId: matchingBooking?.id ?? null });
     cursor += slotDuration;
   }
-  res.json(GetRoomAvailabilityResponse.parse({ roomId: idNum, date: new Date(dateStr), bufferMinutes: room.bufferMinutes, slots, conflicts }));
+  const callerUser2 = (req as AuthRequest).user;
+  const isAdmin2 = callerUser2?.isAdmin ?? false;
+  const callerEmail2 = callerUser2?.email?.toLowerCase() ?? "";
+
+  const redactedConflicts2 = conflicts.map(c => ({
+    title: isAdmin2 ? c.title : "Busy",
+    start: c.start,
+    end: c.end,
+    bookingId: isAdmin2 ? c.bookingId : null,
+  }));
+
+  const redactedSlots2 = slots.map(s => {
+    if (isAdmin2 || s.bookingId == null) return s;
+    const ownerBooking = localBookings.find(
+      b => b.id === s.bookingId && b.bookedByEmail.toLowerCase() === callerEmail2,
+    );
+    return { ...s, bookingId: ownerBooking ? s.bookingId : null };
+  });
+
+  res.json(GetRoomAvailabilityResponse.parse({ roomId: idNum, date: new Date(dateStr), bufferMinutes: room.bufferMinutes, slots: redactedSlots2, conflicts: redactedConflicts2 }));
 });
 
 // GET /rooms/:id/stats — Room booking stats
