@@ -206,8 +206,9 @@ router.post("/auth/ms-validate", async (req, res): Promise<void> => {
   }
 
   try {
-    // Validate by calling Graph /me with the user's own access token
-    const graphRes = await fetch("https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName", {
+    // Validate by calling Graph /me with the user's own access token.
+    // userType is included so we can distinguish internal Members from B2B Guest accounts.
+    const graphRes = await fetch("https://graph.microsoft.com/v1.0/me?$select=id,displayName,mail,userPrincipalName,userType", {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
 
@@ -221,7 +222,19 @@ router.post("/auth/ms-validate", async (req, res): Promise<void> => {
       displayName: string;
       mail?: string;
       userPrincipalName?: string;
+      userType?: string;
     };
+
+    // Reject Azure AD B2B guest accounts. Only internal Member accounts may use
+    // the Microsoft sign-in path; external guests must go through the explicit
+    // guest-registration and admin-approval workflow instead.
+    if (msUser.userType && msUser.userType.toLowerCase() !== "member") {
+      res.status(403).json({
+        error: "Microsoft guest accounts are not permitted to sign in this way. External users must register and await admin approval.",
+        code: "guest_account_not_allowed",
+      });
+      return;
+    }
 
     const email = (msUser.mail ?? msUser.userPrincipalName ?? "").toLowerCase();
     const name = msUser.displayName ?? email;
