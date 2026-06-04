@@ -40,9 +40,6 @@ export function Layout({ children }: { children: ReactNode }) {
                   {initials}
                 </span>
               )}
-              <span className="font-bold tracking-tight text-lg hidden sm:inline-block">
-                {appName}
-              </span>
             </Link>
 
             {user && (
