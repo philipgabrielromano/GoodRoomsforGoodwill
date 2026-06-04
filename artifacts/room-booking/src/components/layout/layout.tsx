@@ -30,7 +30,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 <img
                   src={logoUrl}
                   alt={`${appName} logo`}
-                  className="h-14 max-w-[200px] w-auto object-contain"
+                  className="h-16 max-w-[280px] w-auto object-contain"
                 />
               ) : (
                 <span
