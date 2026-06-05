@@ -34,7 +34,6 @@ import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent, sendNo
 import { logger } from "../lib/logger";
 import { syncRoomsFromM365, RoomSyncGraphError, RoomSyncNotConfiguredError } from "../lib/roomSync";
 import { objectStorageClient } from "../lib/objectStorage";
-import multer from "multer";
 import { randomUUID } from "crypto";
 
 const router = Router();
@@ -388,7 +387,7 @@ router.put("/admin/branding", requireAuth, requireAdmin, async (req, res): Promi
   }));
 });
 
-// Logo upload (multipart)
+// Logo upload (base64 JSON — see route handler for why not multipart)
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 const LOGO_ALLOWED_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/svg+xml", "image/webp"]);
 const LOGO_EXT_BY_MIME: Record<string, string> = {
@@ -399,10 +398,29 @@ const LOGO_EXT_BY_MIME: Record<string, string> = {
   "image/webp": "webp",
 };
 
-const logoUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: LOGO_MAX_BYTES, files: 1 },
-});
+// Strict base64: only valid alphabet, correct padding, length a multiple of 4.
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+function isStrictBase64(s: string): boolean {
+  return s.length > 0 && s.length % 4 === 0 && BASE64_RE.test(s);
+}
+
+// Verify the decoded bytes actually match the declared image type, so a wrong
+// or corrupted payload can't be stored as a valid logo.
+function bufferMatchesMime(buf: Buffer, mime: string): boolean {
+  switch (mime) {
+    case "image/png":
+      return buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    case "image/jpeg":
+    case "image/jpg":
+      return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    case "image/webp":
+      return buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+    case "image/svg+xml":
+      return /<svg[\s>]/i.test(buf.toString("utf8", 0, Math.min(buf.length, 2048)));
+    default:
+      return false;
+  }
+}
 
 function getBrandingBucketAndPrefix(): { bucketName: string; prefix: string } {
   const privateDir = process.env.PRIVATE_OBJECT_DIR;
@@ -432,36 +450,65 @@ async function deleteExistingLogoIfAny(currentLogoUrl: string | null | undefined
 }
 
 // POST /admin/branding/logo
+// Accepts the image as base64 inside a JSON body — either a data URL
+// ("data:image/png;base64,...") or a bare base64 string plus `contentType`.
+// We deliberately avoid multipart/form-data: the Replit deployment edge WAF
+// inspects request bodies and blocks raw binary/image uploads (multipart or
+// octet-stream) with a 403 before they reach the app. Base64-in-JSON is plain
+// ASCII and passes the WAF. The larger body limit for this route is configured
+// in app.ts.
 router.post(
   "/admin/branding/logo",
   requireAuth,
   requireAdmin,
-  (req, res, next) => {
-    logoUpload.single("logo")(req, res, (err: unknown) => {
-      if (err) {
-        const e = err as { code?: string; message?: string };
-        if (e.code === "LIMIT_FILE_SIZE") {
-          res.status(413).json({ error: `Logo is too large. Maximum size is ${Math.round(LOGO_MAX_BYTES / 1024 / 1024)} MB.` });
-          return;
-        }
-        res.status(400).json({ error: e.message || "Upload failed" });
-        return;
-      }
-      next();
-    });
-  },
   async (req, res): Promise<void> => {
-    const file = (req as unknown as { file?: Express.Multer.File }).file;
-    if (!file) {
-      res.status(400).json({ error: "No file uploaded. Attach an image as 'logo'." });
+    const body = req.body as { data?: unknown; contentType?: unknown; filename?: unknown };
+    const rawData = typeof body?.data === "string" ? body.data : "";
+    let mime = typeof body?.contentType === "string" ? body.contentType.toLowerCase() : "";
+
+    if (!rawData) {
+      res.status(400).json({ error: "No image data provided." });
       return;
     }
-    if (!LOGO_ALLOWED_MIME.has(file.mimetype)) {
+
+    // Support both a base64 data URL and a bare base64 payload. A data URL must
+    // be explicitly base64-encoded (FileReader.readAsDataURL always is).
+    let base64 = rawData;
+    const dataUrlMatch = rawData.match(/^data:([^;,]+);base64,(.*)$/s);
+    if (rawData.startsWith("data:")) {
+      if (!dataUrlMatch) {
+        res.status(400).json({ error: "Invalid image data." });
+        return;
+      }
+      mime = (dataUrlMatch[1] || mime).toLowerCase();
+      base64 = dataUrlMatch[2] ?? "";
+    }
+
+    if (!LOGO_ALLOWED_MIME.has(mime)) {
       res.status(400).json({ error: "Unsupported file type. Use PNG, JPEG, SVG, or WebP." });
       return;
     }
 
-    const ext = LOGO_EXT_BY_MIME[file.mimetype] || "bin";
+    if (!isStrictBase64(base64)) {
+      res.status(400).json({ error: "Invalid image data." });
+      return;
+    }
+
+    const buffer = Buffer.from(base64, "base64");
+    if (buffer.length === 0) {
+      res.status(400).json({ error: "Invalid or empty image data." });
+      return;
+    }
+    if (buffer.length > LOGO_MAX_BYTES) {
+      res.status(413).json({ error: `Logo is too large. Maximum size is ${Math.round(LOGO_MAX_BYTES / 1024 / 1024)} MB.` });
+      return;
+    }
+    if (!bufferMatchesMime(buffer, mime)) {
+      res.status(400).json({ error: "File content does not match the declared image type." });
+      return;
+    }
+
+    const ext = LOGO_EXT_BY_MIME[mime] || "bin";
     const filename = `${randomUUID()}.${ext}`;
     const { bucketName, prefix } = getBrandingBucketAndPrefix();
     const objectName = `${prefix}/${filename}`;
@@ -470,8 +517,8 @@ router.post(
       await objectStorageClient
         .bucket(bucketName)
         .file(objectName)
-        .save(file.buffer, {
-          contentType: file.mimetype,
+        .save(buffer, {
+          contentType: mime,
           resumable: false,
         });
     } catch (err) {

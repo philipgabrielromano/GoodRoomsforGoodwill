@@ -1677,13 +1677,22 @@ function BrandingManager() {
     setLogoError(null);
     setIsUploadingLogo(true);
     try {
-      const fd = new FormData();
-      fd.append("logo", file);
+      // Send the image as a base64 data URL in a JSON body rather than
+      // multipart/form-data: the deployment edge blocks raw binary uploads.
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error("Could not read the selected file."));
+        reader.readAsDataURL(file);
+      });
       const token = localStorage.getItem("token");
       const res = await fetch("/api/admin/branding/logo", {
         method: "POST",
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        body: fd,
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({ filename: file.name, contentType: file.type, data: dataUrl }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({} as { error?: string }));

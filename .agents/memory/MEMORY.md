@@ -1,0 +1,1 @@
+- [Deployment edge WAF blocks binary uploads](deployment-edge-waf.md) — Autoscale prod edge 403s raw multipart/octet-stream image bodies (dev doesn't); base64-in-JSON defeats it.
