@@ -212,15 +212,22 @@ export interface TimeSlot {
   start: string;
   end: string;
   available: boolean;
-  /** @nullable */
+  /**
+     * Present only when the slot is covered by a local booking that belongs to the authenticated caller, or for admins. Null otherwise.
+     * @nullable
+     */
   bookingId?: number | null;
 }
 
 export type RoomAvailabilityConflictsItem = {
+  /** "Busy" for non-admin callers; actual meeting subject for admins. */
   title: string;
   start: string;
   end: string;
-  /** @nullable */
+  /**
+     * null for non-admin callers; the local booking id for admins.
+     * @nullable
+     */
   bookingId?: number | null;
 };
 
@@ -229,7 +236,7 @@ export interface RoomAvailability {
   date: string;
   bufferMinutes: number;
   slots: TimeSlot[];
-  /** All confirmed bookings / calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication. */
+  /** Confirmed bookings / calendar events that block time on this date. For non-admin callers, title is always "Busy" and bookingId is always null to prevent cross-user disclosure of meeting subjects and stable identifiers. Admins receive the actual title and bookingId. */
   conflicts: RoomAvailabilityConflictsItem[];
 }
 
@@ -680,6 +687,13 @@ export type SearchDirectoryParams = {
  * @minLength 2
  */
 q: string;
+};
+
+export type ListDayBookingsParams = {
+/**
+ * Day to fetch (YYYY-MM-DD), interpreted in Eastern Time.
+ */
+date: string;
 };
 
 export type ListAdminGraphFailuresParams = {

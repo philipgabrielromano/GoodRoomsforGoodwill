@@ -168,14 +168,14 @@ export const GetRoomAvailabilityResponse = zod.object({
   "start": zod.coerce.date(),
   "end": zod.coerce.date(),
   "available": zod.boolean(),
-  "bookingId": zod.number().nullish()
+  "bookingId": zod.number().nullish().describe('Present only when the slot is covered by a local booking that belongs to the authenticated caller, or for admins. Null otherwise.')
 })),
   "conflicts": zod.array(zod.object({
-  "title": zod.string(),
+  "title": zod.string().describe('\"Busy\" for non-admin callers; actual meeting subject for admins.'),
   "start": zod.coerce.date(),
   "end": zod.coerce.date(),
-  "bookingId": zod.number().nullish()
-})).describe('All confirmed bookings \/ calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication.')
+  "bookingId": zod.number().nullish().describe('null for non-admin callers; the local booking id for admins.')
+})).describe('Confirmed bookings \/ calendar events that block time on this date. For non-admin callers, title is always \"Busy\" and bookingId is always null to prevent cross-user disclosure of meeting subjects and stable identifiers. Admins receive the actual title and bookingId.')
 })
 
 
@@ -300,6 +300,38 @@ export const ListUpcomingBookingsResponseItem = zod.object({
   "createdAt": zod.coerce.date()
 })
 export const ListUpcomingBookingsResponse = zod.array(ListUpcomingBookingsResponseItem)
+
+
+/**
+ * @summary All confirmed bookings for a given day across all rooms
+ */
+export const ListDayBookingsQueryParams = zod.object({
+  "date": zod.date().describe('Day to fetch (YYYY-MM-DD), interpreted in Eastern Time.')
+})
+
+export const ListDayBookingsResponseItem = zod.object({
+  "id": zod.number(),
+  "roomId": zod.number(),
+  "roomName": zod.string(),
+  "startAt": zod.coerce.date(),
+  "endAt": zod.coerce.date(),
+  "title": zod.string(),
+  "seatsNeeded": zod.number(),
+  "setupConfig": zod.string(),
+  "notes": zod.string().nullish(),
+  "status": zod.enum(['confirmed', 'cancelled']),
+  "bookedByName": zod.string().optional(),
+  "bookedByEmail": zod.string().optional(),
+  "m365EventId": zod.string().nullish(),
+  "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "attendees": zod.array(zod.object({
+  "email": zod.string(),
+  "displayName": zod.string().nullish(),
+  "type": zod.enum(['required', 'optional'])
+})).optional(),
+  "createdAt": zod.coerce.date()
+})
+export const ListDayBookingsResponse = zod.array(ListDayBookingsResponseItem)
 
 
 /**

@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useGetBranding } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
-import { MapPin, CalendarDays, LogOut, Settings, User } from "lucide-react";
+import { MapPin, CalendarDays, LogOut, Settings, User, LayoutGrid } from "lucide-react";
 
 export function Layout({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth();
@@ -61,6 +61,15 @@ export function Layout({ children }: { children: ReactNode }) {
                 >
                   <CalendarDays className="h-4 w-4" />
                   <span className="hidden sm:inline">My Bookings</span>
+                </Button>
+                <Button
+                  variant={location.startsWith("/schedule") ? "secondary" : "ghost"}
+                  size="sm"
+                  className="gap-2"
+                  onClick={() => setLocation("/schedule")}
+                >
+                  <LayoutGrid className="h-4 w-4" />
+                  <span className="hidden sm:inline">Schedule</span>
                 </Button>
                 {user.isAdmin && (
                   <Button

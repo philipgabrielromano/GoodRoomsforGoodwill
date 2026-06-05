@@ -10,6 +10,9 @@ export interface TimeSlot {
   start: Date;
   end: Date;
   available: boolean;
-  /** @nullable */
+  /**
+     * Present only when the slot is covered by a local booking that belongs to the authenticated caller, or for admins. Null otherwise.
+     * @nullable
+     */
   bookingId?: number | null;
 }

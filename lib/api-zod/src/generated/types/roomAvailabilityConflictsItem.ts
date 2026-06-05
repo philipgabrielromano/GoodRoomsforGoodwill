@@ -7,9 +7,13 @@
  */
 
 export type RoomAvailabilityConflictsItem = {
+  /** "Busy" for non-admin callers; actual meeting subject for admins. */
   title: string;
   start: Date;
   end: Date;
-  /** @nullable */
+  /**
+     * null for non-admin callers; the local booking id for admins.
+     * @nullable
+     */
   bookingId?: number | null;
 };

@@ -12,6 +12,7 @@ import Login from "@/pages/login";
 import Register from "@/pages/register";
 import RoomDetail from "@/pages/room-detail";
 import Bookings from "@/pages/bookings";
+import Schedule from "@/pages/schedule";
 import Admin from "@/pages/admin";
 import NotFound from "@/pages/not-found";
 
@@ -25,6 +26,7 @@ function Router() {
       <Route path="/register" component={Register} />
       <Route path="/rooms/:id" component={RoomDetail} />
       <Route path="/bookings" component={Bookings} />
+      <Route path="/schedule" component={Schedule} />
       <Route path="/admin" component={Admin} />
       <Route component={NotFound} />
     </Switch>

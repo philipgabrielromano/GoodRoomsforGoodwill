@@ -324,6 +324,31 @@ paths:
                 items:
                   $ref: "#/components/schemas/Booking"
 
+  /bookings/day:
+    get:
+      operationId: listDayBookings
+      tags: [bookings]
+      summary: All confirmed bookings for a given day across all rooms
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: date
+          in: query
+          required: true
+          description: Day to fetch (YYYY-MM-DD), interpreted in Eastern Time.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Bookings overlapping the day, across all rooms
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Booking"
+
   /bookings/{id}:
     get:
       operationId: getBooking

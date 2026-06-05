@@ -13,6 +13,6 @@ export interface RoomAvailability {
   date: Date;
   bufferMinutes: number;
   slots: TimeSlot[];
-  /** All confirmed bookings / calendar events that block time on this date, including their title and full time range (excluding buffer). Requires authentication. */
+  /** Confirmed bookings / calendar events that block time on this date. For non-admin callers, title is always "Busy" and bookingId is always null to prevent cross-user disclosure of meeting subjects and stable identifiers. Admins receive the actual title and bookingId. */
   conflicts: RoomAvailabilityConflictsItem[];
 }

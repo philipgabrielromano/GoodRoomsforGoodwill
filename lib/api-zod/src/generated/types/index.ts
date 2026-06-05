@@ -44,6 +44,7 @@ export * from './listAdminGraphFailuresOperation';
 export * from './listAdminGraphFailuresParams';
 export * from './listAdminUsersParams';
 export * from './listAdminUsersStatus';
+export * from './listDayBookingsParams';
 export * from './localUser';
 export * from './m365Status';
 export * from './m365StatusStatus';

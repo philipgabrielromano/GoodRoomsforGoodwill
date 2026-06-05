@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { eq, and, gte, lte, desc, inArray, isNull } from "drizzle-orm";
+import { eq, and, gt, lt, gte, lte, desc, inArray, isNull } from "drizzle-orm";
+import { fromZonedTime } from "date-fns-tz";
 import { randomUUID } from "crypto";
 import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, bookingAttendeesTable, type BookingAuditChange, type StoredRecurrenceRule, type GraphRetryPayload } from "@workspace/db";
 import { scheduleInitialRetry } from "../lib/graphRetryWorker";
@@ -10,6 +11,7 @@ import {
   UpdateBookingBody,
   ListBookingsResponse,
   ListUpcomingBookingsResponse,
+  ListDayBookingsResponse,
   GetBookingResponse,
   ListBookingAuditLogsParams,
   ListBookingAuditLogsResponse,
@@ -18,6 +20,8 @@ import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth
 import { createRoomEvent, deleteRoomEvent, updateRoomEvent, sendNotificationEmail, isGraphConfigured, getRoomCalendarEvents, type ExtraAttendee } from "../lib/graph";
 
 const router = Router();
+
+const APP_TIMEZONE = "America/New_York";
 
 type AttendeeOut = { email: string; displayName: string | null; type: "required" | "optional" };
 
@@ -461,6 +465,54 @@ router.get("/bookings/upcoming", requireAuth, async (req, res): Promise<void> =>
   const attendeesMap = await loadAttendeesMap(upcoming.map(b => b.id));
   const result = upcoming.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room", attendeesMap.get(b.id) ?? []));
   res.json(ListUpcomingBookingsResponse.parse(result));
+});
+
+// GET /bookings/day?date=YYYY-MM-DD — all confirmed bookings overlapping the given
+// Eastern-Time day across every room. Powers the reception/janitorial schedule board.
+router.get("/bookings/day", requireAuth, async (req, res): Promise<void> => {
+  const dateStr = typeof req.query.date === "string" ? req.query.date : "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  // Reject malformed strings AND impossible calendar dates (e.g. 2026-02-30).
+  const dateValid =
+    m != null &&
+    (() => {
+      const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+      const probe = new Date(Date.UTC(y, mo - 1, d));
+      return (
+        probe.getUTCFullYear() === y &&
+        probe.getUTCMonth() === mo - 1 &&
+        probe.getUTCDate() === d
+      );
+    })();
+  if (!dateValid) {
+    res.status(400).json({ error: "A valid date (YYYY-MM-DD) query parameter is required." });
+    return;
+  }
+
+  // Half-open day window in Eastern Time: [dayStart, nextDayStart).
+  const nextDayStr = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1))
+    .toISOString()
+    .slice(0, 10);
+  const dayStart = fromZonedTime(`${dateStr}T00:00:00`, APP_TIMEZONE);
+  const nextDayStart = fromZonedTime(`${nextDayStr}T00:00:00`, APP_TIMEZONE);
+
+  // A booking belongs to the day if it overlaps the window: start < nextDayStart AND end > dayStart.
+  const dayBookings = await db.select().from(bookingsTable).where(
+    and(
+      eq(bookingsTable.status, "confirmed"),
+      lt(bookingsTable.startAt, nextDayStart),
+      gt(bookingsTable.endAt, dayStart),
+    ),
+  ).orderBy(bookingsTable.startAt);
+
+  const roomIds = [...new Set(dayBookings.map(b => b.roomId))];
+  const rooms = roomIds.length > 0
+    ? await db.select().from(roomsTable).where(inArray(roomsTable.id, roomIds))
+    : [];
+  const roomMap = new Map(rooms.map(r => [r.id, r.displayName]));
+  const attendeesMap = await loadAttendeesMap(dayBookings.map(b => b.id));
+  const result = dayBookings.map(b => formatBooking(b, roomMap.get(b.roomId) ?? "Unknown Room", attendeesMap.get(b.id) ?? []));
+  res.json(ListDayBookingsResponse.parse(result));
 });
 
 // POST /bookings — Create a booking (supports recurrence and multi-room)

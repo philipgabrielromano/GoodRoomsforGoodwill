@@ -42,6 +42,7 @@ import type {
   HealthStatus,
   ListAdminGraphFailuresParams,
   ListAdminUsersParams,
+  ListDayBookingsParams,
   M365Status,
   MsTokenInput,
   ReconcileBrandingLogosResult,
@@ -1138,6 +1139,90 @@ export function useListUpcomingBookings<TData = Awaited<ReturnType<typeof listUp
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getListUpcomingBookingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListDayBookingsUrl = (params: ListDayBookingsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/bookings/day?${stringifiedParams}` : `/api/bookings/day`
+}
+
+/**
+ * @summary All confirmed bookings for a given day across all rooms
+ */
+export const listDayBookings = async (params: ListDayBookingsParams, options?: RequestInit): Promise<Booking[]> => {
+
+  return customFetch<Booking[]>(getListDayBookingsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListDayBookingsQueryKey = (params?: ListDayBookingsParams,) => {
+    return [
+    `/api/bookings/day`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListDayBookingsQueryOptions = <TData = Awaited<ReturnType<typeof listDayBookings>>, TError = ErrorType<unknown>>(params: ListDayBookingsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDayBookings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListDayBookingsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listDayBookings>>> = ({ signal }) => listDayBookings(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listDayBookings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListDayBookingsQueryResult = NonNullable<Awaited<ReturnType<typeof listDayBookings>>>
+export type ListDayBookingsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary All confirmed bookings for a given day across all rooms
+ */
+
+export function useListDayBookings<TData = Awaited<ReturnType<typeof listDayBookings>>, TError = ErrorType<unknown>>(
+ params: ListDayBookingsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listDayBookings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListDayBookingsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
