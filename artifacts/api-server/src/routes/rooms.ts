@@ -252,7 +252,7 @@ router.get("/rooms/availability", requireAuth, async (req, res): Promise<void> =
 // GET /rooms/:id/availability?date= — Availability by path param (canonical route)
 // Delegates to the same logic as /rooms/availability?roomId=&date= but with id in the path.
 router.get("/rooms/:id/availability", requireAuth, async (req, res): Promise<void> => {
-  const idNum = parseInt(req.params.id, 10);
+  const idNum = parseInt(typeof req.params.id === "string" ? req.params.id : "", 10);
   if (isNaN(idNum)) {
     res.status(400).json({ error: "Invalid room id" });
     return;
