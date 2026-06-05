@@ -96,7 +96,7 @@ export default function Login() {
             <img
               src={branding.logoUrl}
               alt={branding.appName || "Logo"}
-              className="mx-auto h-24 w-auto mb-6 object-contain"
+              className="mx-auto h-36 w-auto mb-6 object-contain"
             />
           ) : (
             <div className="inline-flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10 text-primary mb-4">

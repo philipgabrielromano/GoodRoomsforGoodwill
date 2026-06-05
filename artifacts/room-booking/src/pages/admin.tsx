@@ -1850,7 +1850,7 @@ function BrandingManager() {
           <div className="space-y-2">
             <Label>Logo</Label>
             <div className="flex items-start gap-4">
-              <div className="h-20 w-20 shrink-0 rounded-md border bg-muted flex items-center justify-center overflow-hidden">
+              <div className="h-28 w-28 shrink-0 rounded-md border bg-muted flex items-center justify-center overflow-hidden">
                 {branding?.logoUrl ? (
                   <img
                     src={branding.logoUrl}
