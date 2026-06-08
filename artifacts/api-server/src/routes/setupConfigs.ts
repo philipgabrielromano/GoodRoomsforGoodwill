@@ -10,12 +10,12 @@ import { requireAuth, requireAdmin } from "../middlewares/auth";
 const router = Router();
 
 const DEFAULT_CONFIGS = [
-  { value: "boardroom", label: "Boardroom", sortOrder: 10 },
-  { value: "classroom", label: "Classroom", sortOrder: 20 },
-  { value: "u-shape", label: "U-Shape", sortOrder: 30 },
-  { value: "theatre", label: "Theatre", sortOrder: 40 },
-  { value: "standing", label: "Standing", sortOrder: 50 },
-  { value: "open", label: "Open / Flexible", sortOrder: 60 },
+  { value: "boardroom", label: "Boardroom", capacity: 12, sortOrder: 10 },
+  { value: "classroom", label: "Classroom", capacity: 26, sortOrder: 20 },
+  { value: "u-shape", label: "U-Shape", capacity: 22, sortOrder: 30 },
+  { value: "theatre", label: "Theatre", capacity: 70, sortOrder: 40 },
+  { value: "standing", label: "Standing", capacity: 40, sortOrder: 50 },
+  { value: "open", label: "Open / Flexible", capacity: 30, sortOrder: 60 },
 ];
 
 let seededOnce = false;
@@ -31,7 +31,7 @@ async function ensureSeeded() {
 }
 
 function format(c: typeof setupConfigsTable.$inferSelect) {
-  return { id: c.id, value: c.value, label: c.label, sortOrder: c.sortOrder, active: c.active };
+  return { id: c.id, value: c.value, label: c.label, capacity: c.capacity, sortOrder: c.sortOrder, active: c.active };
 }
 
 // GET /setup-configs — public, active only
@@ -62,13 +62,14 @@ router.post("/admin/setup-configs", requireAuth, requireAdmin, async (req, res):
     res.status(400).json({ error: parsed.error.message });
     return;
   }
-  const { value, label, sortOrder, active } = parsed.data;
+  const { value, label, capacity, sortOrder, active } = parsed.data;
   try {
     const [row] = await db
       .insert(setupConfigsTable)
       .values({
         value: value.toLowerCase(),
         label,
+        capacity: capacity ?? 10,
         sortOrder: sortOrder ?? 0,
         active: active ?? true,
       })
@@ -99,6 +100,7 @@ router.put("/admin/setup-configs/:id", requireAuth, requireAdmin, async (req, re
   }
   const patch: Partial<typeof setupConfigsTable.$inferInsert> = {};
   if (parsed.data.label !== undefined) patch.label = parsed.data.label;
+  if (parsed.data.capacity !== undefined) patch.capacity = parsed.data.capacity;
   if (parsed.data.sortOrder !== undefined) patch.sortOrder = parsed.data.sortOrder;
   if (parsed.data.active !== undefined) patch.active = parsed.data.active;
   if (Object.keys(patch).length === 0) {

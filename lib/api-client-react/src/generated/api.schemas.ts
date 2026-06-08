@@ -272,6 +272,13 @@ export interface BookingRecurrence {
   skipDates?: string[];
 }
 
+export interface BookingRefreshmentInput {
+  /** Name of a refreshment item from the refreshment catalog. */
+  name: string;
+  /** @minimum 1 */
+  quantity: number;
+}
+
 export type AttendeeInputType = typeof AttendeeInputType[keyof typeof AttendeeInputType];
 
 
@@ -297,6 +304,15 @@ export interface BookingInput {
   seatsNeeded: number;
   /** Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square) */
   setupConfig: string;
+  /**
+     * Number of tables to set up for beverages and food. 0 means none requested.
+     * @minimum 0
+     */
+  beverageFoodTables?: number;
+  /** Names of requested equipment items (from the equipment catalog). */
+  equipment?: string[];
+  /** Requested refreshments with quantities. Prices are resolved server-side from the refreshment catalog. */
+  refreshments?: BookingRefreshmentInput[];
   /** @nullable */
   notes?: string | null;
   /** Optional recurrence rule. Omit for a one-off booking. */
@@ -335,6 +351,13 @@ export const BookingStatus = {
   cancelled: 'cancelled',
 } as const;
 
+export interface BookingRefreshment {
+  name: string;
+  /** Unit price in US cents, snapshotted at booking time. */
+  unitPriceCents: number;
+  quantity: number;
+}
+
 export interface Booking {
   id: number;
   roomId: number;
@@ -344,6 +367,9 @@ export interface Booking {
   title: string;
   seatsNeeded: number;
   setupConfig: string;
+  beverageFoodTables?: number;
+  equipment?: string[];
+  refreshments?: BookingRefreshment[];
   /** @nullable */
   notes?: string | null;
   status: BookingStatus;
@@ -391,6 +417,9 @@ export interface AdminBooking {
   bookedByEmail: string;
   seatsNeeded?: number;
   setupConfig?: string;
+  beverageFoodTables?: number;
+  equipment?: string[];
+  refreshments?: BookingRefreshment[];
   /** @nullable */
   notes?: string | null;
   /**
@@ -459,6 +488,10 @@ export interface BookingUpdate {
   /** @minimum 1 */
   seatsNeeded?: number;
   setupConfig?: string;
+  /** @minimum 0 */
+  beverageFoodTables?: number;
+  equipment?: string[];
+  refreshments?: BookingRefreshmentInput[];
   /** @nullable */
   notes?: string | null;
   /** Replace the booking's attendee list. Pass an empty array to clear all attendees. */
@@ -544,6 +577,8 @@ export interface SetupConfig {
   value: string;
   /** Human-readable name shown in the UI (e.g. "Boardroom") */
   label: string;
+  /** Estimated seating capacity for this room shape. Drives the seats-needed limit when booking. */
+  capacity: number;
   sortOrder: number;
   active: boolean;
 }
@@ -561,6 +596,8 @@ export interface SetupConfigInput {
      * @maxLength 80
      */
   label: string;
+  /** @minimum 1 */
+  capacity?: number;
   sortOrder?: number;
   active?: boolean;
 }
@@ -571,6 +608,68 @@ export interface SetupConfigUpdate {
      * @maxLength 80
      */
   label?: string;
+  /** @minimum 1 */
+  capacity?: number;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+export interface EquipmentItem {
+  id: number;
+  name: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface EquipmentItemInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+export interface EquipmentItemUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+export interface RefreshmentItem {
+  id: number;
+  name: string;
+  /** Price per unit in US cents (e.g. 50 = $0.50). */
+  unitPriceCents: number;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface RefreshmentItemInput {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
+  /** @minimum 0 */
+  unitPriceCents: number;
+  sortOrder?: number;
+  active?: boolean;
+}
+
+export interface RefreshmentItemUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name?: string;
+  /** @minimum 0 */
+  unitPriceCents?: number;
   sortOrder?: number;
   active?: boolean;
 }

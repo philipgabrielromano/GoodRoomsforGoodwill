@@ -225,6 +225,13 @@ export const ListBookingsResponseItem = zod.object({
   "title": zod.string(),
   "seatsNeeded": zod.number(),
   "setupConfig": zod.string(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "status": zod.enum(['confirmed', 'cancelled']),
   "bookedByName": zod.string().optional(),
@@ -246,6 +253,9 @@ export const ListBookingsResponse = zod.array(ListBookingsResponseItem)
  */
 
 
+export const createBookingBodyBeverageFoodTablesMin = 0;
+
+
 export const createBookingBodyRecurrenceDaysOfWeekItemMin = 0;
 export const createBookingBodyRecurrenceDaysOfWeekItemMax = 6;
 
@@ -258,6 +268,12 @@ export const CreateBookingBody = zod.object({
   "title": zod.string().min(1),
   "seatsNeeded": zod.number().min(1),
   "setupConfig": zod.string().describe('Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square)'),
+  "beverageFoodTables": zod.number().min(createBookingBodyBeverageFoodTablesMin).optional().describe('Number of tables to set up for beverages and food. 0 means none requested.'),
+  "equipment": zod.array(zod.string()).optional().describe('Names of requested equipment items (from the equipment catalog).'),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string().describe('Name of a refreshment item from the refreshment catalog.'),
+  "quantity": zod.number().min(1)
+})).optional().describe('Requested refreshments with quantities. Prices are resolved server-side from the refreshment catalog.'),
   "notes": zod.string().nullish(),
   "recurrence": zod.object({
   "type": zod.enum(['daily', 'weekly', 'custom']).describe('daily: every day, weekly: same day each week, custom: specific days of the week'),
@@ -286,6 +302,13 @@ export const ListUpcomingBookingsResponseItem = zod.object({
   "title": zod.string(),
   "seatsNeeded": zod.number(),
   "setupConfig": zod.string(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "status": zod.enum(['confirmed', 'cancelled']),
   "bookedByName": zod.string().optional(),
@@ -318,6 +341,13 @@ export const ListDayBookingsResponseItem = zod.object({
   "title": zod.string(),
   "seatsNeeded": zod.number(),
   "setupConfig": zod.string(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "status": zod.enum(['confirmed', 'cancelled']),
   "bookedByName": zod.string().optional(),
@@ -350,6 +380,13 @@ export const GetBookingResponse = zod.object({
   "title": zod.string(),
   "seatsNeeded": zod.number(),
   "setupConfig": zod.string(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "status": zod.enum(['confirmed', 'cancelled']),
   "bookedByName": zod.string().optional(),
@@ -374,6 +411,9 @@ export const UpdateBookingParams = zod.object({
 
 
 
+export const updateBookingBodyBeverageFoodTablesMin = 0;
+
+
 
 export const updateBookingBodyRecurrenceDaysOfWeekItemMin = 0;
 export const updateBookingBodyRecurrenceDaysOfWeekItemMax = 6;
@@ -384,6 +424,12 @@ export const UpdateBookingBody = zod.object({
   "title": zod.string().min(1).optional(),
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
+  "beverageFoodTables": zod.number().min(updateBookingBodyBeverageFoodTablesMin).optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string().describe('Name of a refreshment item from the refreshment catalog.'),
+  "quantity": zod.number().min(1)
+})).optional(),
   "notes": zod.string().nullish(),
   "attendees": zod.array(zod.object({
   "email": zod.string().email(),
@@ -410,6 +456,13 @@ export const UpdateBookingResponse = zod.object({
   "title": zod.string(),
   "seatsNeeded": zod.number(),
   "setupConfig": zod.string(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "status": zod.enum(['confirmed', 'cancelled']),
   "bookedByName": zod.string().optional(),
@@ -442,6 +495,9 @@ export const UpdateBookingSeriesParams = zod.object({
 
 
 
+export const updateBookingSeriesBodyBeverageFoodTablesMin = 0;
+
+
 
 export const updateBookingSeriesBodyRecurrenceDaysOfWeekItemMin = 0;
 export const updateBookingSeriesBodyRecurrenceDaysOfWeekItemMax = 6;
@@ -452,6 +508,12 @@ export const UpdateBookingSeriesBody = zod.object({
   "title": zod.string().min(1).optional(),
   "seatsNeeded": zod.number().min(1).optional(),
   "setupConfig": zod.string().optional(),
+  "beverageFoodTables": zod.number().min(updateBookingSeriesBodyBeverageFoodTablesMin).optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string().describe('Name of a refreshment item from the refreshment catalog.'),
+  "quantity": zod.number().min(1)
+})).optional(),
   "notes": zod.string().nullish(),
   "attendees": zod.array(zod.object({
   "email": zod.string().email(),
@@ -478,6 +540,13 @@ export const UpdateBookingSeriesResponse = zod.object({
   "title": zod.string(),
   "seatsNeeded": zod.number(),
   "setupConfig": zod.string(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "status": zod.enum(['confirmed', 'cancelled']),
   "bookedByName": zod.string().optional(),
@@ -530,6 +599,13 @@ export const ListAdminBookingsResponseItem = zod.object({
   "bookedByEmail": zod.string(),
   "seatsNeeded": zod.number().optional(),
   "setupConfig": zod.string().optional(),
+  "beverageFoodTables": zod.number().optional(),
+  "equipment": zod.array(zod.string()).optional(),
+  "refreshments": zod.array(zod.object({
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Unit price in US cents, snapshotted at booking time.'),
+  "quantity": zod.number()
+})).optional(),
   "notes": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series'),
   "seriesCount": zod.number().optional().describe('Total number of confirmed bookings in the same series (only present when recurringGroupId is set)'),
@@ -910,6 +986,7 @@ export const ListSetupConfigsResponseItem = zod.object({
   "id": zod.number(),
   "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
   "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "capacity": zod.number().describe('Estimated seating capacity for this room shape. Drives the seats-needed limit when booking.'),
   "sortOrder": zod.number(),
   "active": zod.boolean()
 })
@@ -923,6 +1000,7 @@ export const ListAdminSetupConfigsResponseItem = zod.object({
   "id": zod.number(),
   "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
   "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "capacity": zod.number().describe('Estimated seating capacity for this room shape. Drives the seats-needed limit when booking.'),
   "sortOrder": zod.number(),
   "active": zod.boolean()
 })
@@ -940,9 +1018,11 @@ export const createSetupConfigBodyLabelMax = 80;
 
 
 
+
 export const CreateSetupConfigBody = zod.object({
   "value": zod.string().min(1).max(createSetupConfigBodyValueMax).regex(createSetupConfigBodyValueRegExp).describe('Lowercase letters, digits, and hyphens only. Cannot be changed after creation.'),
   "label": zod.string().min(1).max(createSetupConfigBodyLabelMax),
+  "capacity": zod.number().min(1).optional(),
   "sortOrder": zod.number().optional(),
   "active": zod.boolean().optional()
 })
@@ -951,6 +1031,7 @@ export const CreateSetupConfigResponse = zod.object({
   "id": zod.number(),
   "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
   "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "capacity": zod.number().describe('Estimated seating capacity for this room shape. Drives the seats-needed limit when booking.'),
   "sortOrder": zod.number(),
   "active": zod.boolean()
 })
@@ -967,8 +1048,10 @@ export const updateSetupConfigBodyLabelMax = 80;
 
 
 
+
 export const UpdateSetupConfigBody = zod.object({
   "label": zod.string().min(1).max(updateSetupConfigBodyLabelMax).optional(),
+  "capacity": zod.number().min(1).optional(),
   "sortOrder": zod.number().optional(),
   "active": zod.boolean().optional()
 })
@@ -977,6 +1060,7 @@ export const UpdateSetupConfigResponse = zod.object({
   "id": zod.number(),
   "value": zod.string().describe('Stable identifier stored on bookings and rooms (e.g. \"boardroom\")'),
   "label": zod.string().describe('Human-readable name shown in the UI (e.g. \"Boardroom\")'),
+  "capacity": zod.number().describe('Estimated seating capacity for this room shape. Drives the seats-needed limit when booking.'),
   "sortOrder": zod.number(),
   "active": zod.boolean()
 })
@@ -986,6 +1070,172 @@ export const UpdateSetupConfigResponse = zod.object({
  * @summary Delete a setup configuration. Blocked when in use; deactivate instead.
  */
 export const DeleteSetupConfigParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary List active equipment items available to request when booking
+ */
+export const ListEquipmentItemsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+export const ListEquipmentItemsResponse = zod.array(ListEquipmentItemsResponseItem)
+
+
+/**
+ * @summary List all equipment items (admin view, includes inactive)
+ */
+export const ListAdminEquipmentItemsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+export const ListAdminEquipmentItemsResponse = zod.array(ListAdminEquipmentItemsResponseItem)
+
+
+/**
+ * @summary Create a new equipment item
+ */
+export const createEquipmentItemBodyNameMax = 120;
+
+
+
+export const CreateEquipmentItemBody = zod.object({
+  "name": zod.string().min(1).max(createEquipmentItemBodyNameMax),
+  "sortOrder": zod.number().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const CreateEquipmentItemResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+
+
+/**
+ * @summary Update an equipment item
+ */
+export const UpdateEquipmentItemParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updateEquipmentItemBodyNameMax = 120;
+
+
+
+export const UpdateEquipmentItemBody = zod.object({
+  "name": zod.string().min(1).max(updateEquipmentItemBodyNameMax).optional(),
+  "sortOrder": zod.number().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const UpdateEquipmentItemResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+
+
+/**
+ * @summary Delete an equipment item
+ */
+export const DeleteEquipmentItemParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary List active refreshment items available to request when booking
+ */
+export const ListRefreshmentItemsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Price per unit in US cents (e.g. 50 = $0.50).'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+export const ListRefreshmentItemsResponse = zod.array(ListRefreshmentItemsResponseItem)
+
+
+/**
+ * @summary List all refreshment items (admin view, includes inactive)
+ */
+export const ListAdminRefreshmentItemsResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Price per unit in US cents (e.g. 50 = $0.50).'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+export const ListAdminRefreshmentItemsResponse = zod.array(ListAdminRefreshmentItemsResponseItem)
+
+
+/**
+ * @summary Create a new refreshment item
+ */
+export const createRefreshmentItemBodyNameMax = 120;
+
+export const createRefreshmentItemBodyUnitPriceCentsMin = 0;
+
+
+
+export const CreateRefreshmentItemBody = zod.object({
+  "name": zod.string().min(1).max(createRefreshmentItemBodyNameMax),
+  "unitPriceCents": zod.number().min(createRefreshmentItemBodyUnitPriceCentsMin),
+  "sortOrder": zod.number().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const CreateRefreshmentItemResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Price per unit in US cents (e.g. 50 = $0.50).'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+
+
+/**
+ * @summary Update a refreshment item
+ */
+export const UpdateRefreshmentItemParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updateRefreshmentItemBodyNameMax = 120;
+
+export const updateRefreshmentItemBodyUnitPriceCentsMin = 0;
+
+
+
+export const UpdateRefreshmentItemBody = zod.object({
+  "name": zod.string().min(1).max(updateRefreshmentItemBodyNameMax).optional(),
+  "unitPriceCents": zod.number().min(updateRefreshmentItemBodyUnitPriceCentsMin).optional(),
+  "sortOrder": zod.number().optional(),
+  "active": zod.boolean().optional()
+})
+
+export const UpdateRefreshmentItemResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "unitPriceCents": zod.number().describe('Price per unit in US cents (e.g. 50 = $0.50).'),
+  "sortOrder": zod.number(),
+  "active": zod.boolean()
+})
+
+
+/**
+ * @summary Delete a refreshment item
+ */
+export const DeleteRefreshmentItemParams = zod.object({
   "id": zod.coerce.number()
 })
 

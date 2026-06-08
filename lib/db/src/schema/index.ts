@@ -5,6 +5,8 @@ export * from "./adminContacts";
 export * from "./branding";
 export * from "./settings";
 export * from "./setupConfigs";
+export * from "./equipmentItems";
+export * from "./refreshmentItems";
 export * from "./graphFailureLogs";
 export * from "./bookingAuditLogs";
 export * from "./bookingAttendees";

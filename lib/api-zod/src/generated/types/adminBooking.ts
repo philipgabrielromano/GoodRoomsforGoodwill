@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AdminBookingStatus } from './adminBookingStatus';
+import type { BookingRefreshment } from './bookingRefreshment';
 
 export interface AdminBooking {
   id: number;
@@ -19,6 +20,9 @@ export interface AdminBooking {
   bookedByEmail: string;
   seatsNeeded?: number;
   setupConfig?: string;
+  beverageFoodTables?: number;
+  equipment?: string[];
+  refreshments?: BookingRefreshment[];
   /** @nullable */
   notes?: string | null;
   /**

@@ -12,6 +12,8 @@ export interface SetupConfig {
   value: string;
   /** Human-readable name shown in the UI (e.g. "Boardroom") */
   label: string;
+  /** Estimated seating capacity for this room shape. Drives the seats-needed limit when booking. */
+  capacity: number;
   sortOrder: number;
   active: boolean;
 }

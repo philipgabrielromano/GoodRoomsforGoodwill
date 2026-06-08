@@ -2,7 +2,7 @@ import { Router } from "express";
 import { eq, and, gt, lt, gte, lte, desc, inArray, isNull } from "drizzle-orm";
 import { fromZonedTime } from "date-fns-tz";
 import { randomUUID } from "crypto";
-import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, bookingAttendeesTable, type BookingAuditChange, type StoredRecurrenceRule, type GraphRetryPayload } from "@workspace/db";
+import { db, bookingsTable, roomsTable, adminContactsTable, settingsTable, graphFailureLogsTable, bookingAuditLogsTable, bookingAttendeesTable, setupConfigsTable, equipmentItemsTable, refreshmentItemsTable, type BookingAuditChange, type StoredRecurrenceRule, type GraphRetryPayload, type BookingRefreshment } from "@workspace/db";
 import { scheduleInitialRetry } from "../lib/graphRetryWorker";
 import {
   CreateBookingBody,
@@ -39,6 +39,9 @@ function formatBooking(
     title: b.title,
     seatsNeeded: b.seatsNeeded,
     setupConfig: b.setupConfig,
+    beverageFoodTables: b.beverageFoodTables,
+    equipment: b.equipment ?? [],
+    refreshments: b.refreshments ?? [],
     notes: b.notes ?? null,
     status: b.status,
     bookedByName: b.bookedByName,
@@ -48,6 +51,49 @@ function formatBooking(
     attendees,
     createdAt: b.createdAt.toISOString(),
   };
+}
+
+// Capacity is driven by the selected setup shape (configurable per shape in
+// admin), not the Microsoft-synced room capacity. Returns null when the shape
+// is unknown so callers can fall back to the room capacity.
+async function getShapeCapacity(setupConfig: string): Promise<number | null> {
+  const [row] = await db
+    .select({ capacity: setupConfigsTable.capacity })
+    .from(setupConfigsTable)
+    .where(eq(setupConfigsTable.value, setupConfig))
+    .limit(1);
+  return row ? row.capacity : null;
+}
+
+// Keep only equipment names that exist in the active catalog (dedup, preserve order).
+async function resolveEquipment(names: string[] | undefined): Promise<string[]> {
+  if (!names || names.length === 0) return [];
+  const rows = await db.select().from(equipmentItemsTable).where(eq(equipmentItemsTable.active, true));
+  const valid = new Set(rows.map(r => r.name));
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const n of names) {
+    if (valid.has(n) && !seen.has(n)) { seen.add(n); out.push(n); }
+  }
+  return out;
+}
+
+// Resolve requested refreshments against the active catalog, snapshotting the
+// current unit price so historical bookings are unaffected by later price edits.
+async function resolveRefreshments(
+  items: { name: string; quantity: number }[] | undefined,
+): Promise<BookingRefreshment[]> {
+  if (!items || items.length === 0) return [];
+  const rows = await db.select().from(refreshmentItemsTable).where(eq(refreshmentItemsTable.active, true));
+  const byName = new Map(rows.map(r => [r.name, r]));
+  const out: BookingRefreshment[] = [];
+  for (const it of items) {
+    const match = byName.get(it.name);
+    if (match && it.quantity > 0) {
+      out.push({ name: match.name, unitPriceCents: match.unitPriceCents, quantity: it.quantity });
+    }
+  }
+  return out;
 }
 
 async function loadAttendeesMap(
@@ -524,7 +570,7 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, notes, recurrence, additionalRoomIds } = parsed.data;
+  const { roomId, startAt, endAt, title, seatsNeeded, setupConfig, beverageFoodTables, equipment, refreshments, notes, recurrence, additionalRoomIds } = parsed.data;
   const attendees = normalizeAttendees(parsed.data.attendees, user.email);
 
   const start = new Date(startAt);
@@ -592,12 +638,26 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  for (const room of rooms) {
-    if (seatsNeeded > room.capacity) {
-      res.status(400).json({ error: `Room "${room.displayName}" capacity is ${room.capacity} seats` });
+  // Capacity comes from the selected setup shape (admin-configurable), not the
+  // Microsoft-synced room capacity. Fall back to room capacity if the shape is
+  // unknown (e.g. a legacy value no longer in the catalog).
+  const shapeCapacity = await getShapeCapacity(setupConfig);
+  if (shapeCapacity !== null) {
+    if (seatsNeeded > shapeCapacity) {
+      res.status(400).json({ error: `The selected setup holds up to ${shapeCapacity} seats.` });
       return;
     }
+  } else {
+    for (const room of rooms) {
+      if (seatsNeeded > room.capacity) {
+        res.status(400).json({ error: `Room "${room.displayName}" capacity is ${room.capacity} seats` });
+        return;
+      }
+    }
   }
+
+  const resolvedEquipment = await resolveEquipment(equipment);
+  const resolvedRefreshments = await resolveRefreshments(refreshments);
 
   // Check local DB conflicts for each room × occurrence
   const existingBookings = await db.select().from(bookingsTable).where(
@@ -716,6 +776,9 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
       endAt: occ.end,
       seatsNeeded,
       setupConfig,
+      beverageFoodTables: beverageFoodTables ?? 0,
+      equipment: resolvedEquipment,
+      refreshments: resolvedRefreshments,
       notes: notes ?? null,
       status: "confirmed" as const,
       m365EventId: null as string | null,
@@ -903,7 +966,16 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
     targetRoom = r;
   }
 
-  if (targetRoom && effectiveSeats > targetRoom.capacity) {
+  // Capacity is driven by the selected setup shape (admin-configurable), with
+  // the Microsoft-synced room capacity used only as a fallback.
+  const effectiveSetupConfigForCap = body.data.setupConfig ?? booking.setupConfig;
+  const patchShapeCapacity = await getShapeCapacity(effectiveSetupConfigForCap);
+  if (patchShapeCapacity !== null) {
+    if (effectiveSeats > patchShapeCapacity) {
+      res.status(400).json({ error: `The selected setup holds up to ${patchShapeCapacity} seats.` });
+      return;
+    }
+  } else if (targetRoom && effectiveSeats > targetRoom.capacity) {
     res.status(400).json({ error: `Room "${targetRoom.displayName}" capacity is ${targetRoom.capacity} seats.` });
     return;
   }
@@ -1059,6 +1131,9 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   if (body.data.title !== undefined) updates.title = body.data.title;
   if (body.data.seatsNeeded !== undefined) updates.seatsNeeded = body.data.seatsNeeded;
   if (body.data.setupConfig !== undefined) updates.setupConfig = body.data.setupConfig;
+  if (body.data.beverageFoodTables !== undefined) updates.beverageFoodTables = body.data.beverageFoodTables;
+  if (body.data.equipment !== undefined) updates.equipment = await resolveEquipment(body.data.equipment);
+  if (body.data.refreshments !== undefined) updates.refreshments = await resolveRefreshments(body.data.refreshments);
   if ("notes" in body.data) updates.notes = body.data.notes ?? null;
   if (newStartAt) updates.startAt = newStartAt;
   if (newEndAt) updates.endAt = newEndAt;
@@ -1331,7 +1406,32 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
   if (body.data.title !== undefined) updates.title = body.data.title;
   if (body.data.seatsNeeded !== undefined) updates.seatsNeeded = body.data.seatsNeeded;
   if (body.data.setupConfig !== undefined) updates.setupConfig = body.data.setupConfig;
+  if (body.data.beverageFoodTables !== undefined) updates.beverageFoodTables = body.data.beverageFoodTables;
+  if (body.data.equipment !== undefined) updates.equipment = await resolveEquipment(body.data.equipment);
+  if (body.data.refreshments !== undefined) updates.refreshments = await resolveRefreshments(body.data.refreshments);
   if ("notes" in body.data) updates.notes = body.data.notes ?? null;
+
+  // Capacity is driven by the selected setup shape (admin-configurable), with the
+  // Microsoft-synced room capacity as a fallback. Validate the effective setup +
+  // seats for the series before applying updates so a series edit cannot exceed
+  // the shape's capacity. seatsNeeded/setupConfig are uniform across the series.
+  if (body.data.seatsNeeded !== undefined || body.data.setupConfig !== undefined) {
+    const effectiveSeriesSeats = body.data.seatsNeeded ?? booking.seatsNeeded;
+    const effectiveSeriesSetup = body.data.setupConfig ?? booking.setupConfig;
+    const seriesShapeCapacity = await getShapeCapacity(effectiveSeriesSetup);
+    if (seriesShapeCapacity !== null) {
+      if (effectiveSeriesSeats > seriesShapeCapacity) {
+        res.status(400).json({ error: `The selected setup holds up to ${seriesShapeCapacity} seats.` });
+        return;
+      }
+    } else {
+      const [seriesRoom] = await db.select().from(roomsTable).where(eq(roomsTable.id, booking.roomId)).limit(1);
+      if (seriesRoom && effectiveSeriesSeats > seriesRoom.capacity) {
+        res.status(400).json({ error: `Room "${seriesRoom.displayName}" capacity is ${seriesRoom.capacity} seats.` });
+        return;
+      }
+    }
+  }
 
   const seriesIds = seriesBookings.map(b => b.id);
   const adminEditingOthers = user.isAdmin && booking.bookedByEmail !== user.email;
@@ -1615,6 +1715,9 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         endAt: occ.end,
         seatsNeeded: updates.seatsNeeded ?? booking.seatsNeeded,
         setupConfig: updates.setupConfig ?? booking.setupConfig,
+        beverageFoodTables: updates.beverageFoodTables ?? booking.beverageFoodTables,
+        equipment: updates.equipment ?? booking.equipment,
+        refreshments: updates.refreshments ?? booking.refreshments,
         notes: "notes" in updates ? (updates.notes ?? null) : booking.notes,
         status: "confirmed" as const,
         m365EventId: null as string | null,
@@ -1937,6 +2040,9 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
         endAt: occ.end,
         seatsNeeded: updates.seatsNeeded ?? booking.seatsNeeded,
         setupConfig: updates.setupConfig ?? booking.setupConfig,
+        beverageFoodTables: updates.beverageFoodTables ?? booking.beverageFoodTables,
+        equipment: updates.equipment ?? booking.equipment,
+        refreshments: updates.refreshments ?? booking.refreshments,
         notes: "notes" in updates ? (updates.notes ?? null) : booking.notes,
         status: "confirmed" as const,
         m365EventId: null as string | null,

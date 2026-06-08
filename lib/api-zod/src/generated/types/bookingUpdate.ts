@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AttendeeInput } from './attendeeInput';
+import type { BookingRefreshmentInput } from './bookingRefreshmentInput';
 import type { BookingUpdateRecurrence } from './bookingUpdateRecurrence';
 
 /**
@@ -17,6 +18,10 @@ export interface BookingUpdate {
   /** @minimum 1 */
   seatsNeeded?: number;
   setupConfig?: string;
+  /** @minimum 0 */
+  beverageFoodTables?: number;
+  equipment?: string[];
+  refreshments?: BookingRefreshmentInput[];
   /** @nullable */
   notes?: string | null;
   /** Replace the booking's attendee list. Pass an empty array to clear all attendees. */

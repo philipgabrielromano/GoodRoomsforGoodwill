@@ -6,6 +6,7 @@ export const setupConfigsTable = pgTable("setup_configs", {
   id: serial("id").primaryKey(),
   value: text("value").notNull().unique(),
   label: text("label").notNull(),
+  capacity: integer("capacity").notNull().default(10),
   sortOrder: integer("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
 });

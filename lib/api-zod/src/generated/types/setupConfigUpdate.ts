@@ -12,6 +12,8 @@ export interface SetupConfigUpdate {
      * @maxLength 80
      */
   label?: string;
+  /** @minimum 1 */
+  capacity?: number;
   sortOrder?: number;
   active?: boolean;
 }

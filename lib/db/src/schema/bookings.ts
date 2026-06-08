@@ -9,6 +9,12 @@ export type StoredRecurrenceRule = {
   occurrenceCount?: number;
 };
 
+export type BookingRefreshment = {
+  name: string;
+  unitPriceCents: number;
+  quantity: number;
+};
+
 export const bookingsTable = pgTable("bookings", {
   id: serial("id").primaryKey(),
   roomId: integer("room_id").notNull(),
@@ -21,6 +27,9 @@ export const bookingsTable = pgTable("bookings", {
   endAt: timestamp("end_at", { withTimezone: true }).notNull(),
   seatsNeeded: integer("seats_needed").notNull().default(1),
   setupConfig: text("setup_config").notNull().default("boardroom"),
+  beverageFoodTables: integer("beverage_food_tables").notNull().default(0),
+  equipment: jsonb("equipment").$type<string[]>(),
+  refreshments: jsonb("refreshments").$type<BookingRefreshment[]>(),
   notes: text("notes"),
   status: text("status").notNull().default("confirmed"),
   m365EventId: text("m365_event_id"),

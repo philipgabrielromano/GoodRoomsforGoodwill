@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Attendee } from './attendee';
+import type { BookingRefreshment } from './bookingRefreshment';
 import type { BookingStatus } from './bookingStatus';
 
 export interface Booking {
@@ -17,6 +18,9 @@ export interface Booking {
   title: string;
   seatsNeeded: number;
   setupConfig: string;
+  beverageFoodTables?: number;
+  equipment?: string[];
+  refreshments?: BookingRefreshment[];
   /** @nullable */
   notes?: string | null;
   status: BookingStatus;

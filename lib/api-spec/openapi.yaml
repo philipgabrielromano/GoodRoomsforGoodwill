@@ -987,6 +987,200 @@ paths:
               schema:
                 $ref: "#/components/schemas/SetupConfigInUseError"
 
+  /equipment-items:
+    get:
+      operationId: listEquipmentItems
+      tags: [equipment-items]
+      summary: List active equipment items available to request when booking
+      responses:
+        "200":
+          description: Active equipment items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EquipmentItem"
+
+  /admin/equipment-items:
+    get:
+      operationId: listAdminEquipmentItems
+      tags: [equipment-items]
+      summary: List all equipment items (admin view, includes inactive)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: All equipment items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/EquipmentItem"
+    post:
+      operationId: createEquipmentItem
+      tags: [equipment-items]
+      summary: Create a new equipment item
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EquipmentItemInput"
+      responses:
+        "200":
+          description: Created equipment item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentItem"
+
+  /admin/equipment-items/{id}:
+    put:
+      operationId: updateEquipmentItem
+      tags: [equipment-items]
+      summary: Update an equipment item
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EquipmentItemUpdate"
+      responses:
+        "200":
+          description: Updated equipment item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EquipmentItem"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteEquipmentItem
+      tags: [equipment-items]
+      summary: Delete an equipment item
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+
+  /refreshment-items:
+    get:
+      operationId: listRefreshmentItems
+      tags: [refreshment-items]
+      summary: List active refreshment items available to request when booking
+      responses:
+        "200":
+          description: Active refreshment items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefreshmentItem"
+
+  /admin/refreshment-items:
+    get:
+      operationId: listAdminRefreshmentItems
+      tags: [refreshment-items]
+      summary: List all refreshment items (admin view, includes inactive)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: All refreshment items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/RefreshmentItem"
+    post:
+      operationId: createRefreshmentItem
+      tags: [refreshment-items]
+      summary: Create a new refreshment item
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshmentItemInput"
+      responses:
+        "200":
+          description: Created refreshment item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshmentItem"
+
+  /admin/refreshment-items/{id}:
+    put:
+      operationId: updateRefreshmentItem
+      tags: [refreshment-items]
+      summary: Update a refreshment item
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshmentItemUpdate"
+      responses:
+        "200":
+          description: Updated refreshment item
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshmentItem"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteRefreshmentItem
+      tags: [refreshment-items]
+      summary: Delete a refreshment item
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+
   /admin/m365-status:
     get:
       operationId: getAdminM365Status
@@ -1604,6 +1798,20 @@ components:
         setupConfig:
           type: string
           description: Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square)
+        beverageFoodTables:
+          type: integer
+          minimum: 0
+          description: Number of tables to set up for beverages and food. 0 means none requested.
+        equipment:
+          type: array
+          items:
+            type: string
+          description: Names of requested equipment items (from the equipment catalog).
+        refreshments:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingRefreshmentInput"
+          description: Requested refreshments with quantities. Prices are resolved server-side from the refreshment catalog.
         notes:
           type: ["string", "null"]
         recurrence:
@@ -1677,6 +1885,16 @@ components:
           type: integer
         setupConfig:
           type: string
+        beverageFoodTables:
+          type: integer
+        equipment:
+          type: array
+          items:
+            type: string
+        refreshments:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingRefreshment"
         notes:
           type: ["string", "null"]
         status:
@@ -1750,6 +1968,16 @@ components:
           type: integer
         setupConfig:
           type: string
+        beverageFoodTables:
+          type: integer
+        equipment:
+          type: array
+          items:
+            type: string
+        refreshments:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingRefreshment"
         notes:
           type: ["string", "null"]
         recurringGroupId:
@@ -1804,6 +2032,17 @@ components:
           minimum: 1
         setupConfig:
           type: string
+        beverageFoodTables:
+          type: integer
+          minimum: 0
+        equipment:
+          type: array
+          items:
+            type: string
+        refreshments:
+          type: array
+          items:
+            $ref: "#/components/schemas/BookingRefreshmentInput"
         notes:
           type: ["string", "null"]
         attendees:
@@ -1931,7 +2170,7 @@ components:
 
     SetupConfig:
       type: object
-      required: [id, value, label, sortOrder, active]
+      required: [id, value, label, capacity, sortOrder, active]
       properties:
         id:
           type: integer
@@ -1941,6 +2180,9 @@ components:
         label:
           type: string
           description: Human-readable name shown in the UI (e.g. "Boardroom")
+        capacity:
+          type: integer
+          description: Estimated seating capacity for this room shape. Drives the seats-needed limit when booking.
         sortOrder:
           type: integer
         active:
@@ -1960,6 +2202,9 @@ components:
           type: string
           minLength: 1
           maxLength: 80
+        capacity:
+          type: integer
+          minimum: 1
         sortOrder:
           type: integer
         active:
@@ -1972,10 +2217,121 @@ components:
           type: string
           minLength: 1
           maxLength: 80
+        capacity:
+          type: integer
+          minimum: 1
         sortOrder:
           type: integer
         active:
           type: boolean
+
+    EquipmentItem:
+      type: object
+      required: [id, name, sortOrder, active]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    EquipmentItemInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    EquipmentItemUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    RefreshmentItem:
+      type: object
+      required: [id, name, unitPriceCents, sortOrder, active]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        unitPriceCents:
+          type: integer
+          description: Price per unit in US cents (e.g. 50 = $0.50).
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    RefreshmentItemInput:
+      type: object
+      required: [name, unitPriceCents]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        unitPriceCents:
+          type: integer
+          minimum: 0
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    RefreshmentItemUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        unitPriceCents:
+          type: integer
+          minimum: 0
+        sortOrder:
+          type: integer
+        active:
+          type: boolean
+
+    BookingRefreshmentInput:
+      type: object
+      required: [name, quantity]
+      properties:
+        name:
+          type: string
+          description: Name of a refreshment item from the refreshment catalog.
+        quantity:
+          type: integer
+          minimum: 1
+
+    BookingRefreshment:
+      type: object
+      required: [name, unitPriceCents, quantity]
+      properties:
+        name:
+          type: string
+        unitPriceCents:
+          type: integer
+          description: Unit price in US cents, snapshotted at booking time.
+        quantity:
+          type: integer
 
     SetupConfigInUseError:
       type: object

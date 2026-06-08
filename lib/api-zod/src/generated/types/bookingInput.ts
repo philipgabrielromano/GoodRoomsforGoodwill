@@ -7,6 +7,7 @@
  */
 import type { AttendeeInput } from './attendeeInput';
 import type { BookingRecurrence } from './bookingRecurrence';
+import type { BookingRefreshmentInput } from './bookingRefreshmentInput';
 
 export interface BookingInput {
   roomId: number;
@@ -18,6 +19,15 @@ export interface BookingInput {
   seatsNeeded: number;
   /** Table layout selection (e.g. boardroom, classroom, u-shape, theatre, hollow-square) */
   setupConfig: string;
+  /**
+     * Number of tables to set up for beverages and food. 0 means none requested.
+     * @minimum 0
+     */
+  beverageFoodTables?: number;
+  /** Names of requested equipment items (from the equipment catalog). */
+  equipment?: string[];
+  /** Requested refreshments with quantities. Prices are resolved server-side from the refreshment catalog. */
+  refreshments?: BookingRefreshmentInput[];
   /** @nullable */
   notes?: string | null;
   /** Optional recurrence rule. Omit for a one-off booking. */

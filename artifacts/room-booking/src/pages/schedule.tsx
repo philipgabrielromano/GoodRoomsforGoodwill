@@ -31,6 +31,9 @@ import {
   Users,
   StickyNote,
   LayoutGrid,
+  Utensils,
+  Projector,
+  Coffee,
 } from "lucide-react";
 
 const HOUR_HEIGHT = 64; // px per hour
@@ -422,6 +425,31 @@ export default function Schedule() {
                     ) : null}
                   </span>
                 </div>
+                {(selected.beverageFoodTables ?? 0) > 0 ? (
+                  <div className="flex items-center gap-2">
+                    <Utensils className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span>
+                      {selected.beverageFoodTables} beverage/food table{selected.beverageFoodTables !== 1 ? "s" : ""}
+                    </span>
+                  </div>
+                ) : null}
+                {selected.equipment && selected.equipment.length > 0 ? (
+                  <div className="flex items-start gap-2">
+                    <Projector className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span>{selected.equipment.join(", ")}</span>
+                  </div>
+                ) : null}
+                {selected.refreshments && selected.refreshments.length > 0 ? (
+                  <div className="flex items-start gap-2">
+                    <Coffee className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span>
+                      {selected.refreshments.map(r => `${r.name} ×${r.quantity}`).join(", ")}
+                      <span className="text-muted-foreground">
+                        {" "}· ${(selected.refreshments.reduce((sum, r) => sum + r.unitPriceCents * r.quantity, 0) / 100).toFixed(2)}
+                      </span>
+                    </span>
+                  </div>
+                ) : null}
                 {selected.notes ? (
                   <div className="flex items-start gap-2">
                     <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />

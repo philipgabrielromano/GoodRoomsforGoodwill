@@ -34,6 +34,9 @@ import type {
   BrandingUpdate,
   CurrentUser,
   DirectoryPerson,
+  EquipmentItem,
+  EquipmentItemInput,
+  EquipmentItemUpdate,
   GetRoomAvailabilityParams,
   GlobalSettings,
   GlobalSettingsUpdate,
@@ -46,6 +49,9 @@ import type {
   M365Status,
   MsTokenInput,
   ReconcileBrandingLogosResult,
+  RefreshmentItem,
+  RefreshmentItemInput,
+  RefreshmentItemUpdate,
   RegistrationResult,
   Room,
   RoomAvailability,
@@ -3428,6 +3434,740 @@ export const useDeleteSetupConfig = <TError = ErrorType<void | SetupConfigInUseE
         TContext
       > => {
       return useMutation(getDeleteSetupConfigMutationOptions(options));
+    }
+
+export const getListEquipmentItemsUrl = () => {
+
+
+
+
+  return `/api/equipment-items`
+}
+
+/**
+ * @summary List active equipment items available to request when booking
+ */
+export const listEquipmentItems = async ( options?: RequestInit): Promise<EquipmentItem[]> => {
+
+  return customFetch<EquipmentItem[]>(getListEquipmentItemsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListEquipmentItemsQueryKey = () => {
+    return [
+    `/api/equipment-items`
+    ] as const;
+    }
+
+
+export const getListEquipmentItemsQueryOptions = <TData = Awaited<ReturnType<typeof listEquipmentItems>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEquipmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListEquipmentItemsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listEquipmentItems>>> = ({ signal }) => listEquipmentItems({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listEquipmentItems>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListEquipmentItemsQueryResult = NonNullable<Awaited<ReturnType<typeof listEquipmentItems>>>
+export type ListEquipmentItemsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List active equipment items available to request when booking
+ */
+
+export function useListEquipmentItems<TData = Awaited<ReturnType<typeof listEquipmentItems>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listEquipmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListEquipmentItemsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListAdminEquipmentItemsUrl = () => {
+
+
+
+
+  return `/api/admin/equipment-items`
+}
+
+/**
+ * @summary List all equipment items (admin view, includes inactive)
+ */
+export const listAdminEquipmentItems = async ( options?: RequestInit): Promise<EquipmentItem[]> => {
+
+  return customFetch<EquipmentItem[]>(getListAdminEquipmentItemsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminEquipmentItemsQueryKey = () => {
+    return [
+    `/api/admin/equipment-items`
+    ] as const;
+    }
+
+
+export const getListAdminEquipmentItemsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminEquipmentItems>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminEquipmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminEquipmentItemsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminEquipmentItems>>> = ({ signal }) => listAdminEquipmentItems({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminEquipmentItems>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminEquipmentItemsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminEquipmentItems>>>
+export type ListAdminEquipmentItemsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List all equipment items (admin view, includes inactive)
+ */
+
+export function useListAdminEquipmentItems<TData = Awaited<ReturnType<typeof listAdminEquipmentItems>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminEquipmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminEquipmentItemsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getCreateEquipmentItemUrl = () => {
+
+
+
+
+  return `/api/admin/equipment-items`
+}
+
+/**
+ * @summary Create a new equipment item
+ */
+export const createEquipmentItem = async (equipmentItemInput: EquipmentItemInput, options?: RequestInit): Promise<EquipmentItem> => {
+
+  return customFetch<EquipmentItem>(getCreateEquipmentItemUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      equipmentItemInput,)
+  }
+);}
+
+
+
+
+export const getCreateEquipmentItemMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEquipmentItem>>, TError,{data: BodyType<EquipmentItemInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createEquipmentItem>>, TError,{data: BodyType<EquipmentItemInput>}, TContext> => {
+
+const mutationKey = ['createEquipmentItem'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createEquipmentItem>>, {data: BodyType<EquipmentItemInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createEquipmentItem(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateEquipmentItemMutationResult = NonNullable<Awaited<ReturnType<typeof createEquipmentItem>>>
+    export type CreateEquipmentItemMutationBody = BodyType<EquipmentItemInput>
+    export type CreateEquipmentItemMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Create a new equipment item
+ */
+export const useCreateEquipmentItem = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createEquipmentItem>>, TError,{data: BodyType<EquipmentItemInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createEquipmentItem>>,
+        TError,
+        {data: BodyType<EquipmentItemInput>},
+        TContext
+      > => {
+      return useMutation(getCreateEquipmentItemMutationOptions(options));
+    }
+
+export const getUpdateEquipmentItemUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/equipment-items/${id}`
+}
+
+/**
+ * @summary Update an equipment item
+ */
+export const updateEquipmentItem = async (id: number,
+    equipmentItemUpdate: EquipmentItemUpdate, options?: RequestInit): Promise<EquipmentItem> => {
+
+  return customFetch<EquipmentItem>(getUpdateEquipmentItemUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      equipmentItemUpdate,)
+  }
+);}
+
+
+
+
+export const getUpdateEquipmentItemMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateEquipmentItem>>, TError,{id: number;data: BodyType<EquipmentItemUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateEquipmentItem>>, TError,{id: number;data: BodyType<EquipmentItemUpdate>}, TContext> => {
+
+const mutationKey = ['updateEquipmentItem'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateEquipmentItem>>, {id: number;data: BodyType<EquipmentItemUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateEquipmentItem(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateEquipmentItemMutationResult = NonNullable<Awaited<ReturnType<typeof updateEquipmentItem>>>
+    export type UpdateEquipmentItemMutationBody = BodyType<EquipmentItemUpdate>
+    export type UpdateEquipmentItemMutationError = ErrorType<void>
+
+    /**
+ * @summary Update an equipment item
+ */
+export const useUpdateEquipmentItem = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateEquipmentItem>>, TError,{id: number;data: BodyType<EquipmentItemUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateEquipmentItem>>,
+        TError,
+        {id: number;data: BodyType<EquipmentItemUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateEquipmentItemMutationOptions(options));
+    }
+
+export const getDeleteEquipmentItemUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/equipment-items/${id}`
+}
+
+/**
+ * @summary Delete an equipment item
+ */
+export const deleteEquipmentItem = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteEquipmentItemUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteEquipmentItemMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEquipmentItem>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteEquipmentItem>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteEquipmentItem'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteEquipmentItem>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteEquipmentItem(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteEquipmentItemMutationResult = NonNullable<Awaited<ReturnType<typeof deleteEquipmentItem>>>
+
+    export type DeleteEquipmentItemMutationError = ErrorType<void>
+
+    /**
+ * @summary Delete an equipment item
+ */
+export const useDeleteEquipmentItem = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteEquipmentItem>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteEquipmentItem>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteEquipmentItemMutationOptions(options));
+    }
+
+export const getListRefreshmentItemsUrl = () => {
+
+
+
+
+  return `/api/refreshment-items`
+}
+
+/**
+ * @summary List active refreshment items available to request when booking
+ */
+export const listRefreshmentItems = async ( options?: RequestInit): Promise<RefreshmentItem[]> => {
+
+  return customFetch<RefreshmentItem[]>(getListRefreshmentItemsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListRefreshmentItemsQueryKey = () => {
+    return [
+    `/api/refreshment-items`
+    ] as const;
+    }
+
+
+export const getListRefreshmentItemsQueryOptions = <TData = Awaited<ReturnType<typeof listRefreshmentItems>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listRefreshmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListRefreshmentItemsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRefreshmentItems>>> = ({ signal }) => listRefreshmentItems({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listRefreshmentItems>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListRefreshmentItemsQueryResult = NonNullable<Awaited<ReturnType<typeof listRefreshmentItems>>>
+export type ListRefreshmentItemsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List active refreshment items available to request when booking
+ */
+
+export function useListRefreshmentItems<TData = Awaited<ReturnType<typeof listRefreshmentItems>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listRefreshmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListRefreshmentItemsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getListAdminRefreshmentItemsUrl = () => {
+
+
+
+
+  return `/api/admin/refreshment-items`
+}
+
+/**
+ * @summary List all refreshment items (admin view, includes inactive)
+ */
+export const listAdminRefreshmentItems = async ( options?: RequestInit): Promise<RefreshmentItem[]> => {
+
+  return customFetch<RefreshmentItem[]>(getListAdminRefreshmentItemsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListAdminRefreshmentItemsQueryKey = () => {
+    return [
+    `/api/admin/refreshment-items`
+    ] as const;
+    }
+
+
+export const getListAdminRefreshmentItemsQueryOptions = <TData = Awaited<ReturnType<typeof listAdminRefreshmentItems>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminRefreshmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminRefreshmentItemsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminRefreshmentItems>>> = ({ signal }) => listAdminRefreshmentItems({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminRefreshmentItems>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListAdminRefreshmentItemsQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminRefreshmentItems>>>
+export type ListAdminRefreshmentItemsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List all refreshment items (admin view, includes inactive)
+ */
+
+export function useListAdminRefreshmentItems<TData = Awaited<ReturnType<typeof listAdminRefreshmentItems>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listAdminRefreshmentItems>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListAdminRefreshmentItemsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getCreateRefreshmentItemUrl = () => {
+
+
+
+
+  return `/api/admin/refreshment-items`
+}
+
+/**
+ * @summary Create a new refreshment item
+ */
+export const createRefreshmentItem = async (refreshmentItemInput: RefreshmentItemInput, options?: RequestInit): Promise<RefreshmentItem> => {
+
+  return customFetch<RefreshmentItem>(getCreateRefreshmentItemUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      refreshmentItemInput,)
+  }
+);}
+
+
+
+
+export const getCreateRefreshmentItemMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createRefreshmentItem>>, TError,{data: BodyType<RefreshmentItemInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createRefreshmentItem>>, TError,{data: BodyType<RefreshmentItemInput>}, TContext> => {
+
+const mutationKey = ['createRefreshmentItem'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createRefreshmentItem>>, {data: BodyType<RefreshmentItemInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createRefreshmentItem(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateRefreshmentItemMutationResult = NonNullable<Awaited<ReturnType<typeof createRefreshmentItem>>>
+    export type CreateRefreshmentItemMutationBody = BodyType<RefreshmentItemInput>
+    export type CreateRefreshmentItemMutationError = ErrorType<unknown>
+
+    /**
+ * @summary Create a new refreshment item
+ */
+export const useCreateRefreshmentItem = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createRefreshmentItem>>, TError,{data: BodyType<RefreshmentItemInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createRefreshmentItem>>,
+        TError,
+        {data: BodyType<RefreshmentItemInput>},
+        TContext
+      > => {
+      return useMutation(getCreateRefreshmentItemMutationOptions(options));
+    }
+
+export const getUpdateRefreshmentItemUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/refreshment-items/${id}`
+}
+
+/**
+ * @summary Update a refreshment item
+ */
+export const updateRefreshmentItem = async (id: number,
+    refreshmentItemUpdate: RefreshmentItemUpdate, options?: RequestInit): Promise<RefreshmentItem> => {
+
+  return customFetch<RefreshmentItem>(getUpdateRefreshmentItemUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      refreshmentItemUpdate,)
+  }
+);}
+
+
+
+
+export const getUpdateRefreshmentItemMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRefreshmentItem>>, TError,{id: number;data: BodyType<RefreshmentItemUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateRefreshmentItem>>, TError,{id: number;data: BodyType<RefreshmentItemUpdate>}, TContext> => {
+
+const mutationKey = ['updateRefreshmentItem'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateRefreshmentItem>>, {id: number;data: BodyType<RefreshmentItemUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateRefreshmentItem(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateRefreshmentItemMutationResult = NonNullable<Awaited<ReturnType<typeof updateRefreshmentItem>>>
+    export type UpdateRefreshmentItemMutationBody = BodyType<RefreshmentItemUpdate>
+    export type UpdateRefreshmentItemMutationError = ErrorType<void>
+
+    /**
+ * @summary Update a refreshment item
+ */
+export const useUpdateRefreshmentItem = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateRefreshmentItem>>, TError,{id: number;data: BodyType<RefreshmentItemUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateRefreshmentItem>>,
+        TError,
+        {id: number;data: BodyType<RefreshmentItemUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateRefreshmentItemMutationOptions(options));
+    }
+
+export const getDeleteRefreshmentItemUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/refreshment-items/${id}`
+}
+
+/**
+ * @summary Delete a refreshment item
+ */
+export const deleteRefreshmentItem = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteRefreshmentItemUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteRefreshmentItemMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteRefreshmentItem>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteRefreshmentItem>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteRefreshmentItem'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteRefreshmentItem>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteRefreshmentItem(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteRefreshmentItemMutationResult = NonNullable<Awaited<ReturnType<typeof deleteRefreshmentItem>>>
+
+    export type DeleteRefreshmentItemMutationError = ErrorType<void>
+
+    /**
+ * @summary Delete a refreshment item
+ */
+export const useDeleteRefreshmentItem = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteRefreshmentItem>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteRefreshmentItem>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteRefreshmentItemMutationOptions(options));
     }
 
 export const getGetAdminM365StatusUrl = () => {

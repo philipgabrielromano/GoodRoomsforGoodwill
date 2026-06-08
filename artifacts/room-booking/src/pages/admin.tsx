@@ -43,6 +43,20 @@ import {
   getListSetupConfigsQueryKey,
   getListAdminSetupConfigsQueryKey,
   type SetupConfig,
+  useListAdminEquipmentItems,
+  useCreateEquipmentItem,
+  useUpdateEquipmentItem,
+  useDeleteEquipmentItem,
+  getListEquipmentItemsQueryKey,
+  getListAdminEquipmentItemsQueryKey,
+  type EquipmentItem,
+  useListAdminRefreshmentItems,
+  useCreateRefreshmentItem,
+  useUpdateRefreshmentItem,
+  useDeleteRefreshmentItem,
+  getListRefreshmentItemsQueryKey,
+  getListAdminRefreshmentItemsQueryKey,
+  type RefreshmentItem,
   useCreateAdminContact,
   useDeleteAdminContact,
   getListAdminRoomsQueryKey,
@@ -74,7 +88,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown, UserCheck, ShieldOff, UserX, Shield, ShieldCheck } from "lucide-react";
+import { Loader2, Settings, Users, Building, Paintbrush, Trash2, Pencil, Plus, CalendarDays, RefreshCw, CheckCircle2, XCircle, MinusCircle, Repeat, Upload, ImageOff, AlertTriangle, History, Download, LayoutGrid, ArrowUp, ArrowDown, UserCheck, ShieldOff, UserX, Shield, ShieldCheck, Projector, Coffee } from "lucide-react";
 import { toast } from "sonner";
 import { expandHexForPicker, hexToHslString, hslStringToHex, isValidHex } from "@/lib/color";
 
@@ -162,7 +176,7 @@ function AdminTabs() {
 
   return (
       <Tabs value={tab} onValueChange={setTab} className="w-full">
-        <TabsList className="grid w-full grid-cols-8 max-w-5xl mb-8">
+        <TabsList className="grid w-full grid-cols-5 lg:grid-cols-10 max-w-6xl mb-8">
           <TabsTrigger value="rooms" className="gap-2"><Building className="h-4 w-4" /> Spaces</TabsTrigger>
           <TabsTrigger value="bookings" className="gap-2"><CalendarDays className="h-4 w-4" /> Bookings</TabsTrigger>
           <TabsTrigger value="users" className="gap-2"><Users className="h-4 w-4" /> Users<UsersTabBadge /></TabsTrigger>
@@ -170,6 +184,8 @@ function AdminTabs() {
           <TabsTrigger value="sync-issues" className="gap-2"><AlertTriangle className="h-4 w-4" /> Sync Issues</TabsTrigger>
           <TabsTrigger value="branding" className="gap-2"><Paintbrush className="h-4 w-4" /> Branding</TabsTrigger>
           <TabsTrigger value="setup-configs" className="gap-2"><LayoutGrid className="h-4 w-4" /> Setup Shapes</TabsTrigger>
+          <TabsTrigger value="equipment" className="gap-2"><Projector className="h-4 w-4" /> Equipment</TabsTrigger>
+          <TabsTrigger value="refreshments" className="gap-2"><Coffee className="h-4 w-4" /> Refreshments</TabsTrigger>
           <TabsTrigger value="settings" className="gap-2"><Settings className="h-4 w-4" /> Settings</TabsTrigger>
         </TabsList>
 
@@ -193,6 +209,12 @@ function AdminTabs() {
         </TabsContent>
         <TabsContent value="setup-configs" className="animate-in fade-in">
           <SetupConfigsManager />
+        </TabsContent>
+        <TabsContent value="equipment" className="animate-in fade-in">
+          <EquipmentManager />
+        </TabsContent>
+        <TabsContent value="refreshments" className="animate-in fade-in">
+          <RefreshmentsManager />
         </TabsContent>
         <TabsContent value="settings" className="animate-in fade-in">
           <SettingsManager />
@@ -441,7 +463,28 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
                 <tbody>
                   {filtered.map((booking) => (
                     <tr key={booking.id} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="px-4 py-3 font-medium max-w-[180px] truncate">{booking.title}</td>
+                      <td className="px-4 py-3 font-medium max-w-[220px]">
+                        <div className="truncate">{booking.title}</div>
+                        <div className="text-xs font-normal text-muted-foreground capitalize">
+                          {(booking.setupConfig ?? "").replace(/-/g, " ")} • {booking.seatsNeeded} seats
+                        </div>
+                        {(booking.beverageFoodTables ?? 0) > 0 && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {booking.beverageFoodTables} bev/food table{booking.beverageFoodTables !== 1 ? "s" : ""}
+                          </div>
+                        )}
+                        {booking.equipment && booking.equipment.length > 0 && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            Equip: {booking.equipment.join(", ")}
+                          </div>
+                        )}
+                        {booking.refreshments && booking.refreshments.length > 0 && (
+                          <div className="text-xs font-normal text-muted-foreground">
+                            {booking.refreshments.map(r => `${r.name} ×${r.quantity}`).join(", ")}
+                            {" "}(${(booking.refreshments.reduce((sum, r) => sum + r.unitPriceCents * r.quantity, 0) / 100).toFixed(2)})
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3">{booking.roomName}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {formatLocaleET(booking.startAt)} ET
@@ -1997,10 +2040,11 @@ function SetupConfigsManager() {
   const updateConfig = useUpdateSetupConfig();
   const deleteConfig = useDeleteSetupConfig();
 
-  const [addForm, setAddForm] = useState({ value: "", label: "" });
+  const [addForm, setAddForm] = useState({ value: "", label: "", capacity: "10" });
   const [valueTouched, setValueTouched] = useState(false);
   const [editing, setEditing] = useState<SetupConfig | null>(null);
   const [editLabel, setEditLabel] = useState("");
+  const [editCapacity, setEditCapacity] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<SetupConfig | null>(null);
   const [deleteUsage, setDeleteUsage] = useState<{ bookingCount: number; roomCount: number } | null>(null);
 
@@ -2017,7 +2061,7 @@ function SetupConfigsManager() {
     s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64);
 
   const handleLabelChange = (label: string) => {
-    setAddForm(f => ({ label, value: valueTouched ? f.value : slugify(label) }));
+    setAddForm(f => ({ ...f, label, value: valueTouched ? f.value : slugify(label) }));
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -2032,10 +2076,11 @@ function SetupConfigsManager() {
       toast.error("Identifier must be lowercase letters, digits, and hyphens (e.g. \"hollow-square\").");
       return;
     }
+    const capacity = Math.max(1, parseInt(addForm.capacity, 10) || 1);
     try {
-      await createConfig.mutateAsync({ data: { value, label } });
+      await createConfig.mutateAsync({ data: { value, label, capacity } });
       toast.success(`Added "${label}".`);
-      setAddForm({ value: "", label: "" });
+      setAddForm({ value: "", label: "", capacity: "10" });
       setValueTouched(false);
       invalidate();
     } catch (err) {
@@ -2075,8 +2120,9 @@ function SetupConfigsManager() {
     if (!editing) return;
     const label = editLabel.trim();
     if (!label) { toast.error("Name is required."); return; }
+    const capacity = Math.max(1, parseInt(editCapacity, 10) || 1);
     try {
-      await updateConfig.mutateAsync({ id: editing.id, data: { label } });
+      await updateConfig.mutateAsync({ id: editing.id, data: { label, capacity } });
       toast.success("Saved.");
       setEditing(null);
       invalidate();
@@ -2153,19 +2199,36 @@ function SetupConfigsManager() {
                     </div>
                     <div className="flex-1 min-w-0">
                       {isEditing ? (
-                        <Input
-                          value={editLabel}
-                          onChange={e => setEditLabel(e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === "Enter") { e.preventDefault(); handleSaveEdit(); }
-                            if (e.key === "Escape") setEditing(null);
-                          }}
-                          autoFocus
-                        />
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={editLabel}
+                            onChange={e => setEditLabel(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === "Enter") { e.preventDefault(); handleSaveEdit(); }
+                              if (e.key === "Escape") setEditing(null);
+                            }}
+                            autoFocus
+                          />
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Input
+                              type="number"
+                              min="1"
+                              value={editCapacity}
+                              onChange={e => setEditCapacity(e.target.value)}
+                              onKeyDown={e => {
+                                if (e.key === "Enter") { e.preventDefault(); handleSaveEdit(); }
+                                if (e.key === "Escape") setEditing(null);
+                              }}
+                              className="w-20"
+                              aria-label="Capacity"
+                            />
+                            <span className="text-xs text-muted-foreground">seats</span>
+                          </div>
+                        </div>
                       ) : (
                         <>
                           <div className="font-medium truncate">{c.label}</div>
-                          <div className="text-xs text-muted-foreground truncate font-mono">{c.value}</div>
+                          <div className="text-xs text-muted-foreground truncate font-mono">{c.value} · holds {c.capacity} seats</div>
                         </>
                       )}
                     </div>
@@ -2183,7 +2246,7 @@ function SetupConfigsManager() {
                           disabled={updateConfig.isPending}
                           aria-label={c.active ? "Deactivate" : "Activate"}
                         />
-                        <Button size="sm" variant="ghost" onClick={() => { setEditing(c); setEditLabel(c.label); }}>
+                        <Button size="sm" variant="ghost" onClick={() => { setEditing(c); setEditLabel(c.label); setEditCapacity(String(c.capacity)); }}>
                           <Pencil className="h-3.5 w-3.5" />
                         </Button>
                         <Button
@@ -2234,6 +2297,19 @@ function SetupConfigsManager() {
                 required
               />
               <p className="text-xs text-muted-foreground">Lowercase letters, digits, and hyphens.</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="new-shape-capacity">Capacity (seats)</Label>
+              <Input
+                id="new-shape-capacity"
+                type="number"
+                min="1"
+                placeholder="e.g. 26"
+                value={addForm.capacity}
+                onChange={e => setAddForm(f => ({ ...f, capacity: e.target.value }))}
+                required
+              />
+              <p className="text-xs text-muted-foreground">Max seats this layout holds.</p>
             </div>
           </CardContent>
           <CardContent>
@@ -2287,6 +2363,425 @@ function SetupConfigsManager() {
                 Delete
               </AlertDialogAction>
             )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function EquipmentManager() {
+  const qc = useQueryClient();
+  const { data: items, isLoading } = useListAdminEquipmentItems();
+  const createItem = useCreateEquipmentItem();
+  const updateItem = useUpdateEquipmentItem();
+  const deleteItem = useDeleteEquipmentItem();
+
+  const [newName, setNewName] = useState("");
+  const [editing, setEditing] = useState<EquipmentItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<EquipmentItem | null>(null);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminEquipmentItemsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListEquipmentItemsQueryKey() });
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) { toast.error("Name is required."); return; }
+    const maxOrder = Math.max(0, ...(items ?? []).map(i => i.sortOrder));
+    try {
+      await createItem.mutateAsync({ data: { name, sortOrder: maxOrder + 10 } });
+      toast.success(`Added "${name}".`);
+      setNewName("");
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add equipment");
+    }
+  };
+
+  const handleToggleActive = async (i: EquipmentItem) => {
+    try {
+      await updateItem.mutateAsync({ id: i.id, data: { active: !i.active } });
+      invalidate();
+    } catch {
+      toast.error("Failed to update equipment");
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    const name = editName.trim();
+    if (!name) { toast.error("Name is required."); return; }
+    try {
+      await updateItem.mutateAsync({ id: editing.id, data: { name } });
+      toast.success("Saved.");
+      setEditing(null);
+      invalidate();
+    } catch {
+      toast.error("Failed to save");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteItem.mutateAsync({ id: deleteTarget.id });
+      toast.success(`Deleted "${deleteTarget.name}".`);
+      setDeleteTarget(null);
+      invalidate();
+    } catch {
+      toast.error("Failed to delete equipment");
+    }
+  };
+
+  if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
+
+  const sorted = [...(items ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <Card>
+        <CardHeader>
+          <CardTitle>Equipment</CardTitle>
+          <CardDescription>
+            Equipment options users can request when booking (projector, laptop, podium, …).
+            Deactivate an item to hide it from new bookings without affecting historical bookings.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {sorted.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No equipment yet — add some below.</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {sorted.map(i => {
+                const isEditing = editing?.id === i.id;
+                return (
+                  <li key={i.id} className="px-3 py-2 flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      {isEditing ? (
+                        <Input
+                          value={editName}
+                          onChange={e => setEditName(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === "Enter") { e.preventDefault(); handleSaveEdit(); }
+                            if (e.key === "Escape") setEditing(null);
+                          }}
+                          autoFocus
+                        />
+                      ) : (
+                        <div className="font-medium truncate">{i.name}</div>
+                      )}
+                    </div>
+                    {!i.active && <Badge variant="outline" className="text-xs">Inactive</Badge>}
+                    {isEditing ? (
+                      <>
+                        <Button size="sm" onClick={handleSaveEdit} disabled={updateItem.isPending}>Save</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Switch
+                          checked={i.active}
+                          onCheckedChange={() => handleToggleActive(i)}
+                          disabled={updateItem.isPending}
+                          aria-label={i.active ? "Deactivate" : "Activate"}
+                        />
+                        <Button size="sm" variant="ghost" onClick={() => { setEditing(i); setEditName(i.name); }}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setDeleteTarget(i)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <form onSubmit={handleCreate}>
+          <CardHeader>
+            <CardTitle>Add Equipment</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Label htmlFor="new-equipment-name">Name</Label>
+            <Input
+              id="new-equipment-name"
+              placeholder="e.g. Rally Bar Conference Camera"
+              value={newName}
+              onChange={e => setNewName(e.target.value)}
+              maxLength={120}
+              required
+            />
+          </CardContent>
+          <CardContent>
+            <Button type="submit" disabled={createItem.isPending} className="gap-2">
+              {createItem.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              <Plus className="h-4 w-4" /> Add Equipment
+            </Button>
+          </CardContent>
+        </form>
+      </Card>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{deleteTarget?.name}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This equipment option will be removed. Existing bookings that requested it are unaffected.
+              Consider deactivating it instead to preserve it for reference.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async (e) => { e.preventDefault(); await handleDelete(); }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+function RefreshmentsManager() {
+  const qc = useQueryClient();
+  const { data: items, isLoading } = useListAdminRefreshmentItems();
+  const createItem = useCreateRefreshmentItem();
+  const updateItem = useUpdateRefreshmentItem();
+  const deleteItem = useDeleteRefreshmentItem();
+
+  const [newForm, setNewForm] = useState({ name: "", price: "" });
+  const [editing, setEditing] = useState<RefreshmentItem | null>(null);
+  const [editForm, setEditForm] = useState({ name: "", price: "" });
+  const [deleteTarget, setDeleteTarget] = useState<RefreshmentItem | null>(null);
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: getListAdminRefreshmentItemsQueryKey() });
+    qc.invalidateQueries({ queryKey: getListRefreshmentItemsQueryKey() });
+  };
+
+  const parsePriceCents = (s: string): number | null => {
+    const n = Number(s);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.round(n * 100);
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = newForm.name.trim();
+    if (!name) { toast.error("Name is required."); return; }
+    const cents = parsePriceCents(newForm.price);
+    if (cents === null) { toast.error("Enter a valid price (e.g. 0.50)."); return; }
+    const maxOrder = Math.max(0, ...(items ?? []).map(i => i.sortOrder));
+    try {
+      await createItem.mutateAsync({ data: { name, unitPriceCents: cents, sortOrder: maxOrder + 10 } });
+      toast.success(`Added "${name}".`);
+      setNewForm({ name: "", price: "" });
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to add refreshment");
+    }
+  };
+
+  const handleToggleActive = async (i: RefreshmentItem) => {
+    try {
+      await updateItem.mutateAsync({ id: i.id, data: { active: !i.active } });
+      invalidate();
+    } catch {
+      toast.error("Failed to update refreshment");
+    }
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    const name = editForm.name.trim();
+    if (!name) { toast.error("Name is required."); return; }
+    const cents = parsePriceCents(editForm.price);
+    if (cents === null) { toast.error("Enter a valid price (e.g. 0.50)."); return; }
+    try {
+      await updateItem.mutateAsync({ id: editing.id, data: { name, unitPriceCents: cents } });
+      toast.success("Saved.");
+      setEditing(null);
+      invalidate();
+    } catch {
+      toast.error("Failed to save");
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await deleteItem.mutateAsync({ id: deleteTarget.id });
+      toast.success(`Deleted "${deleteTarget.name}".`);
+      setDeleteTarget(null);
+      invalidate();
+    } catch {
+      toast.error("Failed to delete refreshment");
+    }
+  };
+
+  if (isLoading) return <div className="h-64 bg-muted animate-pulse rounded-xl" />;
+
+  const sorted = [...(items ?? [])].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+
+  return (
+    <div className="space-y-6 max-w-3xl">
+      <Card>
+        <CardHeader>
+          <CardTitle>Refreshments</CardTitle>
+          <CardDescription>
+            Refreshment options and prices users can order when booking. Prices are captured on each booking,
+            so changing a price here won't affect existing bookings.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {sorted.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No refreshments yet — add some below.</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {sorted.map(i => {
+                const isEditing = editing?.id === i.id;
+                return (
+                  <li key={i.id} className="px-3 py-2 flex items-center gap-3">
+                    <div className="flex-1 min-w-0">
+                      {isEditing ? (
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={editForm.name}
+                            onChange={e => setEditForm(f => ({ ...f, name: e.target.value }))}
+                            autoFocus
+                          />
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span className="text-sm text-muted-foreground">$</span>
+                            <Input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={editForm.price}
+                              onChange={e => setEditForm(f => ({ ...f, price: e.target.value }))}
+                              className="w-24"
+                              aria-label="Price"
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="font-medium truncate">{i.name}</div>
+                          <div className="text-xs text-muted-foreground">${(i.unitPriceCents / 100).toFixed(2)} each</div>
+                        </>
+                      )}
+                    </div>
+                    {!i.active && <Badge variant="outline" className="text-xs">Inactive</Badge>}
+                    {isEditing ? (
+                      <>
+                        <Button size="sm" onClick={handleSaveEdit} disabled={updateItem.isPending}>Save</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
+                      </>
+                    ) : (
+                      <>
+                        <Switch
+                          checked={i.active}
+                          onCheckedChange={() => handleToggleActive(i)}
+                          disabled={updateItem.isPending}
+                          aria-label={i.active ? "Deactivate" : "Activate"}
+                        />
+                        <Button size="sm" variant="ghost" onClick={() => { setEditing(i); setEditForm({ name: i.name, price: (i.unitPriceCents / 100).toFixed(2) }); }}>
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => setDeleteTarget(i)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <form onSubmit={handleCreate}>
+          <CardHeader>
+            <CardTitle>Add Refreshment</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="new-refreshment-name">Name</Label>
+              <Input
+                id="new-refreshment-name"
+                placeholder="e.g. Bottled Water"
+                value={newForm.name}
+                onChange={e => setNewForm(f => ({ ...f, name: e.target.value }))}
+                maxLength={120}
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="new-refreshment-price">Price (each)</Label>
+              <div className="flex items-center gap-1">
+                <span className="text-sm text-muted-foreground">$</span>
+                <Input
+                  id="new-refreshment-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="0.50"
+                  value={newForm.price}
+                  onChange={e => setNewForm(f => ({ ...f, price: e.target.value }))}
+                  required
+                />
+              </div>
+            </div>
+          </CardContent>
+          <CardContent>
+            <Button type="submit" disabled={createItem.isPending} className="gap-2">
+              {createItem.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              <Plus className="h-4 w-4" /> Add Refreshment
+            </Button>
+          </CardContent>
+        </form>
+      </Card>
+
+      <AlertDialog open={!!deleteTarget} onOpenChange={open => { if (!open) setDeleteTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{deleteTarget?.name}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This refreshment option will be removed. Existing bookings that ordered it are unaffected.
+              Consider deactivating it instead to preserve it for reference.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async (e) => { e.preventDefault(); await handleDelete(); }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Delete
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

@@ -8,11 +8,15 @@ import {
   useCreateBooking,
   useListRooms,
   useListSetupConfigs,
+  useListEquipmentItems,
+  useListRefreshmentItems,
   getRoomAvailability,
   getGetRoomQueryKey,
   getGetRoomAvailabilityQueryKey,
   getGetRoomStatsQueryKey,
   getListRoomsQueryKey,
+  getListEquipmentItemsQueryKey,
+  getListRefreshmentItemsQueryKey,
 } from "@workspace/api-client-react";
 import type { AttendeeInput } from "@workspace/api-client-react";
 import { AttendeePicker } from "@/components/AttendeePicker";
@@ -25,13 +29,17 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp, AlertTriangle, X } from "lucide-react";
+import { Users, Building, Layers, ArrowLeft, Calendar as CalendarIcon, Clock, Check, Info, Loader2, Repeat, PlusCircle, ChevronDown, ChevronUp, AlertTriangle, X, Coffee, Projector } from "lucide-react";
 import { format, parseISO, addDays, getDay } from "date-fns";
 import { formatET } from "@/lib/datetime";
 import { WeekAvailability } from "@/components/WeekAvailability";
 import { toast } from "sonner";
 import { useQueryClient, useQueries } from "@tanstack/react-query";
 
+
+function formatCents(cents: number): string {
+  return `$${(cents / 100).toFixed(2)}`;
+}
 
 const DAYS_OF_WEEK = [
   { value: 0, label: "Sun" },
@@ -57,6 +65,12 @@ export default function RoomDetail() {
   const [seatsNeeded, setSeatsNeeded] = useState("");
   const [setupConfig, setSetupConfig] = useState("");
   const [notes, setNotes] = useState("");
+
+  // Booking questions state
+  const [needsBeverageFoodTables, setNeedsBeverageFoodTables] = useState(false);
+  const [beverageFoodTables, setBeverageFoodTables] = useState("1");
+  const [selectedEquipment, setSelectedEquipment] = useState<string[]>([]);
+  const [refreshmentQtys, setRefreshmentQtys] = useState<Record<string, number>>({});
   const [startTime, setStartTime] = useState<string | null>(null);
   const [endTime, setEndTime] = useState<string | null>(null);
 
@@ -85,6 +99,12 @@ export default function RoomDetail() {
   }, [user, authLoading, setLocation]);
 
   const { data: setupCatalog } = useListSetupConfigs();
+  const { data: equipmentCatalog } = useListEquipmentItems({
+    query: { enabled: !!user, queryKey: getListEquipmentItemsQueryKey() }
+  });
+  const { data: refreshmentCatalog } = useListRefreshmentItems({
+    query: { enabled: !!user, queryKey: getListRefreshmentItemsQueryKey() }
+  });
   const { data: room, isLoading: roomLoading } = useGetRoom(roomId, {
     query: {
       enabled: !!roomId && !!user,
@@ -113,12 +133,30 @@ export default function RoomDetail() {
 
   const otherRooms = (allRooms ?? []).filter(r => r.id !== roomId && r.active);
 
+  // Capacity is driven by the selected setup shape (configurable in admin), not
+  // the Microsoft-synced room capacity. Falls back to room.capacity when no
+  // shape is picked yet or the shape has no configured capacity.
+  const selectedShape = (setupCatalog ?? []).find(s => s.value === setupConfig);
+  const shapeCapacity = selectedShape?.capacity ?? null;
+  const effectiveCapacity = shapeCapacity ?? room?.capacity ?? 0;
+
+  const refreshmentTotalCents = (refreshmentCatalog ?? []).reduce((sum, item) => {
+    const qty = refreshmentQtys[item.name] ?? 0;
+    return sum + qty * item.unitPriceCents;
+  }, 0);
+
   const createBooking = useCreateBooking();
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!startTime || !endTime) {
       toast.error("Please select a start and end time.");
+      return;
+    }
+
+    const seats = parseInt(seatsNeeded, 10);
+    if (shapeCapacity !== null && !isNaN(seats) && seats > shapeCapacity) {
+      toast.error(`The ${selectedShape?.label ?? "selected"} setup holds up to ${shapeCapacity} seats.`);
       return;
     }
 
@@ -162,6 +200,14 @@ export default function RoomDetail() {
           title,
           seatsNeeded: parseInt(seatsNeeded, 10),
           setupConfig,
+          beverageFoodTables: needsBeverageFoodTables ? Math.max(1, parseInt(beverageFoodTables, 10) || 1) : 0,
+          equipment: selectedEquipment.length > 0 ? selectedEquipment : undefined,
+          refreshments: (() => {
+            const items = (refreshmentCatalog ?? [])
+              .filter(item => (refreshmentQtys[item.name] ?? 0) > 0)
+              .map(item => ({ name: item.name, quantity: refreshmentQtys[item.name] }));
+            return items.length > 0 ? items : undefined;
+          })(),
           startAt: startTime,
           endAt: endTime,
           notes: notes || undefined,
@@ -475,12 +521,17 @@ export default function RoomDetail() {
                     id="seats" 
                     type="number" 
                     min="1" 
-                    max={room.capacity}
-                    placeholder={`Max ${room.capacity}`}
+                    max={effectiveCapacity || undefined}
+                    placeholder={effectiveCapacity ? `Max ${effectiveCapacity}` : "Select a setup first"}
                     value={seatsNeeded} 
                     onChange={e => setSeatsNeeded(e.target.value)} 
                     required 
                   />
+                  {shapeCapacity !== null && (
+                    <p className={`text-xs ${seatsNeeded && parseInt(seatsNeeded, 10) > shapeCapacity ? "text-destructive" : "text-muted-foreground"}`}>
+                      {selectedShape?.label} setup holds up to {shapeCapacity} seats.
+                    </p>
+                  )}
                 </div>
                 
                 <div className="space-y-2">
@@ -494,7 +545,12 @@ export default function RoomDetail() {
                         .map(opt => ({ opt, match: (setupCatalog ?? []).find(o => o.value === opt) }))
                         .filter(({ match }) => Boolean(match))
                         .map(({ opt, match }) => (
-                          <SelectItem key={opt} value={opt}>{match!.label}</SelectItem>
+                          <SelectItem key={opt} value={opt}>
+                            <span className="flex items-center justify-between gap-3 w-full">
+                              <span>{match!.label}</span>
+                              <span className="text-xs text-muted-foreground">{match!.capacity} seats</span>
+                            </span>
+                          </SelectItem>
                         ))}
                     </SelectContent>
                   </Select>
@@ -510,6 +566,105 @@ export default function RoomDetail() {
                     className="resize-none h-20"
                   />
                 </div>
+
+                {/* Beverage / food tables */}
+                <div className="border rounded-md p-3 space-y-3 bg-muted/20">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="beverageFoodTables"
+                      checked={needsBeverageFoodTables}
+                      onCheckedChange={v => setNeedsBeverageFoodTables(!!v)}
+                    />
+                    <Label htmlFor="beverageFoodTables" className="flex items-center gap-1.5 cursor-pointer font-medium">
+                      <Coffee className="h-3.5 w-3.5 text-primary" /> Tables for beverages &amp; food
+                    </Label>
+                  </div>
+                  {needsBeverageFoodTables && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <Label htmlFor="bevTableCount" className="text-xs text-muted-foreground">How many tables?</Label>
+                      <Input
+                        id="bevTableCount"
+                        type="number"
+                        min="1"
+                        value={beverageFoodTables}
+                        onChange={e => setBeverageFoodTables(e.target.value)}
+                        className="h-8 w-20 text-sm"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Equipment */}
+                {(equipmentCatalog ?? []).length > 0 && (
+                  <div className="border rounded-md p-3 space-y-3 bg-muted/20">
+                    <div className="flex items-center gap-1.5">
+                      <Projector className="h-3.5 w-3.5 text-primary" />
+                      <Label className="font-medium">Equipment</Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground -mt-1">Select any equipment you need.</p>
+                    <div className="space-y-2">
+                      {(equipmentCatalog ?? []).map(item => (
+                        <div key={item.id} className="flex items-center gap-2">
+                          <Checkbox
+                            id={`equip-${item.id}`}
+                            checked={selectedEquipment.includes(item.name)}
+                            onCheckedChange={() =>
+                              setSelectedEquipment(prev =>
+                                prev.includes(item.name)
+                                  ? prev.filter(n => n !== item.name)
+                                  : [...prev, item.name]
+                              )
+                            }
+                          />
+                          <Label htmlFor={`equip-${item.id}`} className="cursor-pointer text-sm leading-tight">
+                            {item.name}
+                          </Label>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Refreshments */}
+                {(refreshmentCatalog ?? []).length > 0 && (
+                  <div className="border rounded-md p-3 space-y-3 bg-muted/20">
+                    <div className="flex items-center gap-1.5">
+                      <Coffee className="h-3.5 w-3.5 text-primary" />
+                      <Label className="font-medium">Refreshments</Label>
+                    </div>
+                    <p className="text-xs text-muted-foreground -mt-1">Set a quantity for any items you'd like.</p>
+                    <div className="space-y-2">
+                      {(refreshmentCatalog ?? []).map(item => {
+                        const qty = refreshmentQtys[item.name] ?? 0;
+                        return (
+                          <div key={item.id} className="flex items-center gap-2">
+                            <div className="flex-1 min-w-0">
+                              <p className="text-sm leading-tight truncate">{item.name}</p>
+                              <p className="text-xs text-muted-foreground">{formatCents(item.unitPriceCents)} each</p>
+                            </div>
+                            <Input
+                              type="number"
+                              min="0"
+                              value={qty === 0 ? "" : String(qty)}
+                              placeholder="0"
+                              onChange={e => {
+                                const n = Math.max(0, parseInt(e.target.value, 10) || 0);
+                                setRefreshmentQtys(prev => ({ ...prev, [item.name]: n }));
+                              }}
+                              className="h-8 w-20 text-sm"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {refreshmentTotalCents > 0 && (
+                      <div className="flex items-center justify-between pt-2 border-t text-sm font-medium">
+                        <span>Estimated total</span>
+                        <span className="text-primary">{formatCents(refreshmentTotalCents)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <AttendeePicker
                   value={attendees}

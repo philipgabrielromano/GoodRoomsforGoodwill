@@ -47,6 +47,8 @@ type EndConditionMode = "none" | "extend" | "endDate";
 type RecurrenceType = "daily" | "weekly" | "custom";
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+const formatCents = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
 export default function Bookings() {
   const { user, isLoading: authLoading } = useAuth();
   const [, setLocation] = useLocation();
@@ -303,6 +305,22 @@ export default function Bookings() {
                     <div className="pl-6 pt-1 text-xs">
                       Setup: <span className="capitalize">{booking.setupConfig.replace("-", " ")}</span> • {booking.seatsNeeded} seats
                     </div>
+                    {(booking.beverageFoodTables ?? 0) > 0 && (
+                      <div className="pl-6 text-xs">
+                        Beverage/food tables: {booking.beverageFoodTables}
+                      </div>
+                    )}
+                    {booking.equipment && booking.equipment.length > 0 && (
+                      <div className="pl-6 text-xs">
+                        Equipment: {booking.equipment.join(", ")}
+                      </div>
+                    )}
+                    {booking.refreshments && booking.refreshments.length > 0 && (
+                      <div className="pl-6 text-xs">
+                        Refreshments: {booking.refreshments.map(r => `${r.name} ×${r.quantity}`).join(", ")}
+                        {" "}({formatCents(booking.refreshments.reduce((sum, r) => sum + r.unitPriceCents * r.quantity, 0))})
+                      </div>
+                    )}
                     {booking.attendees && booking.attendees.length > 0 && (
                       <div className="pl-6 pt-1">
                         <AttendeeList attendees={booking.attendees} compact />
