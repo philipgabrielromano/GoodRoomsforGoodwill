@@ -46,6 +46,7 @@ function formatRoom(room: typeof roomsTable.$inferSelect) {
     capacity: room.capacity,
     bufferMinutes: room.bufferMinutes,
     active: room.active,
+    guestBookable: room.guestBookable,
     floor: room.floor ?? null,
     building: room.building ?? null,
     description: room.description ?? null,
@@ -171,7 +172,7 @@ router.post("/admin/rooms", requireAuth, requireAdmin, async (req, res): Promise
     return;
   }
 
-  const { displayName, mailboxAddress, capacity, bufferMinutes, active, floor, building, description, setupOptions } = parsed.data;
+  const { displayName, mailboxAddress, capacity, bufferMinutes, active, guestBookable, floor, building, description, setupOptions } = parsed.data;
 
   const [room] = await db.insert(roomsTable).values({
     displayName,
@@ -179,6 +180,7 @@ router.post("/admin/rooms", requireAuth, requireAdmin, async (req, res): Promise
     capacity: capacity ?? 10,
     bufferMinutes: bufferMinutes ?? 15,
     active: active ?? true,
+    guestBookable: guestBookable ?? true,
     floor: floor ?? null,
     building: building ?? null,
     description: description ?? null,
@@ -210,6 +212,7 @@ router.put("/admin/rooms/:id", requireAuth, requireAdmin, async (req, res): Prom
   if (d.capacity != null) updateData.capacity = d.capacity;
   if (d.bufferMinutes != null) updateData.bufferMinutes = d.bufferMinutes;
   if (d.active != null) updateData.active = d.active;
+  if (d.guestBookable != null) updateData.guestBookable = d.guestBookable;
   if ("floor" in d) updateData.floor = d.floor ?? null;
   if ("building" in d) updateData.building = d.building ?? null;
   if ("description" in d) updateData.description = d.description ?? null;

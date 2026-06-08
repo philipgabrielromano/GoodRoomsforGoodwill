@@ -15,6 +15,7 @@ export interface RoomUpdate {
   /** @minimum 0 */
   bufferMinutes?: number;
   active?: boolean;
+  guestBookable?: boolean;
   /** @nullable */
   floor?: string | null;
   /** @nullable */

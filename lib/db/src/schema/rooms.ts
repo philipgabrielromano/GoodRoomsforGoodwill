@@ -9,6 +9,7 @@ export const roomsTable = pgTable("rooms", {
   capacity: integer("capacity").notNull().default(10),
   bufferMinutes: integer("buffer_minutes").notNull().default(15),
   active: boolean("active").notNull().default(true),
+  guestBookable: boolean("guest_bookable").notNull().default(true),
   floor: text("floor"),
   building: text("building"),
   description: text("description"),

@@ -79,6 +79,26 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   next();
 }
 
+// Like requireAuth but never rejects: if a valid Bearer token is present it
+// populates req.user (from the token claims, no DB re-check), otherwise it
+// simply continues unauthenticated. Used for public endpoints that tailor
+// their response to the caller (e.g. hiding guest-restricted rooms from guests).
+export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
+  const authHeader = req.headers.authorization;
+  if (!authHeader?.startsWith("Bearer ")) {
+    next();
+    return;
+  }
+  const token = authHeader.slice(7);
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET) as AuthUser;
+    (req as AuthRequest).user = decoded;
+  } catch {
+    // Ignore invalid/expired tokens for optional auth.
+  }
+  next();
+}
+
 export function requireAdmin(req: Request, res: Response, next: NextFunction): void {
   if (!(req as AuthRequest).user?.isAdmin) {
     res.status(403).json({ error: "Forbidden: admin access required" });

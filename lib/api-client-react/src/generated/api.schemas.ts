@@ -115,6 +115,8 @@ export interface Room {
   /** Minutes of buffer time after each booking */
   bufferMinutes: number;
   active: boolean;
+  /** Whether guests (non-M365 users) can see and book this room */
+  guestBookable: boolean;
   /** @nullable */
   floor?: string | null;
   /** @nullable */
@@ -134,6 +136,7 @@ export interface RoomInput {
   /** @minimum 0 */
   bufferMinutes?: number;
   active?: boolean;
+  guestBookable?: boolean;
   /** @nullable */
   floor?: string | null;
   /** @nullable */
@@ -152,6 +155,7 @@ export interface RoomUpdate {
   /** @minimum 0 */
   bufferMinutes?: number;
   active?: boolean;
+  guestBookable?: boolean;
   /** @nullable */
   floor?: string | null;
   /** @nullable */

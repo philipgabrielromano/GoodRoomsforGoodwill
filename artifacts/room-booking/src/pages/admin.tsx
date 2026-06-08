@@ -1116,6 +1116,7 @@ type RoomFormData = {
   floor: string;
   description: string;
   active: boolean;
+  guestBookable: boolean;
   setupOptions: string[];
 };
 
@@ -1128,6 +1129,7 @@ const emptyRoomForm = (): RoomFormData => ({
   floor: "",
   description: "",
   active: true,
+  guestBookable: true,
   setupOptions: ["boardroom", "classroom", "u-shape", "theatre"],
 });
 
@@ -1141,6 +1143,7 @@ function roomToForm(room: Room): RoomFormData {
     floor: room.floor ?? "",
     description: room.description ?? "",
     active: room.active,
+    guestBookable: room.guestBookable,
     setupOptions: (room.setupOptions as string[]) ?? [],
   };
 }
@@ -1238,6 +1241,7 @@ function RoomsManager() {
       floor: form.floor || undefined,
       description: form.description || undefined,
       active: form.active,
+      guestBookable: form.guestBookable,
       setupOptions: form.setupOptions,
     };
 
@@ -1317,6 +1321,7 @@ function RoomsManager() {
                     <th className="px-4 py-3 font-medium">Buffer</th>
                     <th className="px-4 py-3 font-medium">Location</th>
                     <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Guests</th>
                     <th className="px-4 py-3 font-medium">Actions</th>
                   </tr>
                 </thead>
@@ -1330,6 +1335,11 @@ function RoomsManager() {
                       <td className="px-4 py-3">
                         <span className={`px-2 py-1 rounded-full text-xs font-medium ${room.active ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"}`}>
                           {room.active ? "Active" : "Offline"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${room.guestBookable ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400" : "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400"}`}>
+                          {room.guestBookable ? "Allowed" : "M365 only"}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -1412,6 +1422,11 @@ function RoomsManager() {
               <div className="col-span-2 flex items-center gap-3">
                 <Switch id="active" checked={form.active} onCheckedChange={v => setForm(f => ({ ...f, active: v }))} />
                 <Label htmlFor="active">Active (visible to users)</Label>
+              </div>
+              <div className="col-span-2 flex items-center gap-3">
+                <Switch id="guestBookable" checked={form.guestBookable} onCheckedChange={v => setForm(f => ({ ...f, guestBookable: v }))} />
+                <Label htmlFor="guestBookable">Available to guests</Label>
+                <span className="text-xs text-muted-foreground">When off, only signed-in Microsoft 365 users can see and book this room.</span>
               </div>
             </div>
             <DialogFooter>

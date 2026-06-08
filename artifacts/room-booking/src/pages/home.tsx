@@ -17,6 +17,7 @@ type Room = {
   building?: string | null;
   floor?: string | null;
   active: boolean;
+  guestBookable?: boolean;
   mailboxAddress?: string | null;
 };
 
@@ -175,6 +176,11 @@ export default function Home() {
                           {isOffline && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-muted text-muted-foreground">
                               Offline
+                            </span>
+                          )}
+                          {!isGraphOnly && room.guestBookable === false && (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400">
+                              M365 only
                             </span>
                           )}
                         </div>

@@ -1,2 +1,1 @@
-- [Deployment edge WAF blocks binary uploads](deployment-edge-waf.md) — Autoscale prod edge 403s raw multipart/octet-stream image bodies (dev doesn't); base64-in-JSON defeats it.
-- [Shape-capacity enforcement](shape-capacity-enforcement.md) — booking capacity = setup-shape capacity (room cap fallback); validate on create, single PATCH, series PATCH, and series extension inserts.
+- [Room access enforcement](room-access-enforcement.md) — per-room visibility/booking restrictions must be enforced on EVERY room read + booking write path, not just list/create.

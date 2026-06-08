@@ -1504,7 +1504,7 @@ components:
 
     Room:
       type: object
-      required: [id, displayName, mailboxAddress, capacity, bufferMinutes, active, setupOptions]
+      required: [id, displayName, mailboxAddress, capacity, bufferMinutes, active, guestBookable, setupOptions]
       properties:
         id:
           type: integer
@@ -1519,6 +1519,9 @@ components:
           description: Minutes of buffer time after each booking
         active:
           type: boolean
+        guestBookable:
+          type: boolean
+          description: Whether guests (non-M365 users) can see and book this room
         floor:
           type: ["string", "null"]
         building:
@@ -1548,6 +1551,8 @@ components:
           minimum: 0
         active:
           type: boolean
+        guestBookable:
+          type: boolean
         floor:
           type: ["string", "null"]
         building:
@@ -1574,6 +1579,8 @@ components:
           type: integer
           minimum: 0
         active:
+          type: boolean
+        guestBookable:
           type: boolean
         floor:
           type: ["string", "null"]

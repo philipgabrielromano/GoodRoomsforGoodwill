@@ -13,7 +13,7 @@ import {
   GetRoomStatsResponse,
 } from "@workspace/api-zod";
 import { getRoomCalendarEvents, verifyRoomMailbox, isGraphConfigured } from "../lib/graph";
-import { requireAuth } from "../middlewares/auth";
+import { requireAuth, optionalAuth } from "../middlewares/auth";
 import type { AuthRequest } from "../middlewares/auth";
 import { fromZonedTime } from "date-fns-tz";
 
@@ -29,6 +29,7 @@ function formatRoom(room: typeof roomsTable.$inferSelect) {
     capacity: room.capacity,
     bufferMinutes: room.bufferMinutes,
     active: room.active,
+    guestBookable: room.guestBookable,
     floor: room.floor ?? null,
     building: room.building ?? null,
     description: room.description ?? null,
@@ -36,10 +37,18 @@ function formatRoom(room: typeof roomsTable.$inferSelect) {
   };
 }
 
-// GET /rooms — List all active rooms
-router.get("/rooms", async (_req, res): Promise<void> => {
+// A guest is an authenticated non-tenant (non-M365) user who is not an admin.
+// Admins and tenant (M365) users see/book every room regardless of the flag.
+function isGuestCaller(req: import("express").Request): boolean {
+  const user = (req as AuthRequest).user;
+  return !!user && !user.isTenantUser && !user.isAdmin;
+}
+
+// GET /rooms — List all active rooms (guests only see guest-bookable rooms)
+router.get("/rooms", optionalAuth, async (req, res): Promise<void> => {
   const rooms = await db.select().from(roomsTable).where(eq(roomsTable.active, true));
-  res.json(ListRoomsResponse.parse(rooms.map(formatRoom)));
+  const visible = isGuestCaller(req) ? rooms.filter(r => r.guestBookable) : rooms;
+  res.json(ListRoomsResponse.parse(visible.map(formatRoom)));
 });
 
 // GET /rooms/search — Search rooms (must be before /rooms/:id)
@@ -65,12 +74,16 @@ router.get("/rooms/search", requireAuth, async (req, res): Promise<void> => {
     ),
   );
 
-  const formatted = localRooms.map(formatRoom);
+  const visibleRooms = isGuestCaller(req) ? localRooms.filter(r => r.guestBookable) : localRooms;
+  const formatted = visibleRooms.map(formatRoom);
 
   // If query looks like an email and Graph is available, verify via Microsoft Places
   // and include the Graph result if not already in local DB.
   const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(q.trim());
-  if (looksLikeEmail && isGraphConfigured()) {
+  // Never surface Microsoft Places directory results to guests — these synthetic
+  // rooms aren't in our DB and would leak room metadata that bypasses the
+  // guestBookable filter above.
+  if (looksLikeEmail && isGraphConfigured() && !isGuestCaller(req)) {
     const alreadyFound = formatted.some(
       r => r.mailboxAddress.toLowerCase() === q.trim().toLowerCase(),
     );
@@ -85,6 +98,7 @@ router.get("/rooms/search", requireAuth, async (req, res): Promise<void> => {
           capacity: place.capacity ?? 0,
           bufferMinutes: 0,
           active: true,
+          guestBookable: true,
           floor: null,
           building: null,
           description: "Found in Microsoft Places directory — not yet added to this system",
@@ -116,7 +130,7 @@ router.get("/rooms/availability", requireAuth, async (req, res): Promise<void> =
   const dateStr = typeof req.query.date === "string" ? req.query.date : "";
 
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, roomId)).limit(1);
-  if (!room) {
+  if (!room || (isGuestCaller(req) && !room.guestBookable)) {
     res.status(404).json({ error: "Room not found" });
     return;
   }
@@ -271,7 +285,7 @@ router.get("/rooms/:id/availability", requireAuth, async (req, res): Promise<voi
   }
   const dateStr = dateParam;
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, idNum)).limit(1);
-  if (!room) {
+  if (!room || (isGuestCaller(req) && !room.guestBookable)) {
     res.status(404).json({ error: "Room not found" });
     return;
   }
@@ -337,7 +351,7 @@ router.get("/rooms/:id/availability", requireAuth, async (req, res): Promise<voi
 });
 
 // GET /rooms/:id/stats — Room booking stats
-router.get("/rooms/:id/stats", async (req, res): Promise<void> => {
+router.get("/rooms/:id/stats", optionalAuth, async (req, res): Promise<void> => {
   const params = GetRoomStatsParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -347,7 +361,7 @@ router.get("/rooms/:id/stats", async (req, res): Promise<void> => {
   const { id } = params.data;
 
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, id)).limit(1);
-  if (!room) {
+  if (!room || (isGuestCaller(req) && !room.guestBookable)) {
     res.status(404).json({ error: "Room not found" });
     return;
   }
@@ -394,7 +408,7 @@ router.get("/rooms/:id/stats", async (req, res): Promise<void> => {
 });
 
 // GET /rooms/:id — Get a single room (must be after /rooms/search and /rooms/availability)
-router.get("/rooms/:id", async (req, res): Promise<void> => {
+router.get("/rooms/:id", optionalAuth, async (req, res): Promise<void> => {
   const params = GetRoomParams.safeParse(req.params);
   if (!params.success) {
     res.status(400).json({ error: params.error.message });
@@ -402,7 +416,7 @@ router.get("/rooms/:id", async (req, res): Promise<void> => {
   }
 
   const [room] = await db.select().from(roomsTable).where(eq(roomsTable.id, params.data.id)).limit(1);
-  if (!room) {
+  if (!room || (isGuestCaller(req) && !room.guestBookable)) {
     res.status(404).json({ error: "Room not found" });
     return;
   }

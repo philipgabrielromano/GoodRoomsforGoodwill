@@ -14,6 +14,8 @@ export interface Room {
   /** Minutes of buffer time after each booking */
   bufferMinutes: number;
   active: boolean;
+  /** Whether guests (non-M365 users) can see and book this room */
+  guestBookable: boolean;
   /** @nullable */
   floor?: string | null;
   /** @nullable */

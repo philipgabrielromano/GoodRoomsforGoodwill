@@ -614,6 +614,15 @@ router.post("/bookings", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
+  // Guests (non-tenant, non-admin users) may only book rooms flagged as guest-bookable.
+  if (!user.isTenantUser && !user.isAdmin) {
+    const blocked = rooms.find(r => !r.guestBookable);
+    if (blocked) {
+      res.status(403).json({ error: `Room "${blocked.displayName}" is not available to guests.` });
+      return;
+    }
+  }
+
   const settings = settingsRows[0];
 
   // Validate booking duration and booking window against all occurrences
@@ -964,6 +973,18 @@ router.patch("/bookings/:id", requireAuth, async (req, res): Promise<void> => {
   } else {
     const [r] = await db.select().from(roomsTable).where(eq(roomsTable.id, effectiveRoomId)).limit(1);
     targetRoom = r;
+  }
+
+  // Guests may not move a booking into — or reschedule it within — a room that is
+  // not guest-bookable (covers both room changes and in-place reschedules of a
+  // room that was toggled off after the original booking).
+  if (
+    !user.isTenantUser && !user.isAdmin &&
+    (roomChanged || timeChanged) &&
+    targetRoom && !targetRoom.guestBookable
+  ) {
+    res.status(403).json({ error: `Room "${targetRoom.displayName}" is not available to guests.` });
+    return;
   }
 
   // Capacity is driven by the selected setup shape (admin-configurable), with
@@ -1570,6 +1591,16 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
       : [];
     const extensionRoomMap = new Map(extensionRooms.map(r => [r.id, r]));
 
+    // Guests may not add new occurrences in a room that is no longer guest-bookable
+    // (e.g. the room was toggled off after the original series was created).
+    if (!user.isTenantUser && !user.isAdmin) {
+      const restricted = extensionRooms.find(r => !r.guestBookable);
+      if (restricted) {
+        res.status(403).json({ error: `Room "${restricted.displayName}" is not available to guests.` });
+        return;
+      }
+    }
+
     const [settingsRows] = await Promise.all([
       db.select().from(settingsTable).limit(1),
     ]);
@@ -1871,6 +1902,16 @@ router.patch("/bookings/:id/series", requireAuth, async (req, res): Promise<void
       ? await db.select().from(roomsTable).where(inArray(roomsTable.id, cadenceRoomIds))
       : [];
     const cadenceRoomMap = new Map(cadenceRooms.map(r => [r.id, r]));
+
+    // Guests may not add new occurrences (via a cadence change) in a room that is
+    // no longer guest-bookable.
+    if (!user.isTenantUser && !user.isAdmin) {
+      const restrictedCadenceRoom = cadenceRooms.find(r => !r.guestBookable);
+      if (restrictedCadenceRoom) {
+        res.status(403).json({ error: `Room "${restrictedCadenceRoom.displayName}" is not available to guests.` });
+        return;
+      }
+    }
 
     const [cadenceSettingsRows] = await Promise.all([
       db.select().from(settingsTable).limit(1),
