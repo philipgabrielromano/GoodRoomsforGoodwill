@@ -1,5 +1,5 @@
 import { eq } from "drizzle-orm";
-import { db, bookingsTable, roomsTable } from "@workspace/db";
+import { db, bookingsTable, roomsTable, bookingAttendeesTable } from "@workspace/db";
 import { isGraphConfigured, listRoomCalendarEventsDetailed, type GraphEventDetailed } from "./graph";
 import { logger } from "./logger";
 
@@ -49,6 +49,51 @@ function eventOrganizer(ev: GraphEventDetailed): { name: string; email: string }
 
 function timeKey(start: Date, end: Date): string {
   return `${start.getTime()}-${end.getTime()}`;
+}
+
+interface ImportedAttendee {
+  email: string;
+  displayName: string | null;
+  type: "required" | "optional";
+}
+
+/**
+ * Pull the human attendees out of a Graph event, skipping the room/equipment
+ * resource mailbox and any addresses we already account for elsewhere (the
+ * organizer is stored on the booking itself as bookedBy, and the room's own
+ * mailbox is never a meeting guest). Dedupes case-insensitively by email.
+ */
+function eventAttendees(ev: GraphEventDetailed, excludeEmails: Iterable<string>): ImportedAttendee[] {
+  const seen = new Set<string>();
+  for (const e of excludeEmails) {
+    const v = e.trim().toLowerCase();
+    if (v) seen.add(v);
+  }
+  const out: ImportedAttendee[] = [];
+  for (const a of ev.attendees ?? []) {
+    // "resource" attendees are the room mailbox / booked equipment, not people.
+    if (a.type === "resource") continue;
+    const email = a.emailAddress?.address?.trim();
+    if (!email) continue;
+    const key = email.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const name = a.emailAddress?.name?.trim();
+    out.push({
+      email,
+      displayName: name && name.length > 0 ? name : null,
+      type: a.type === "optional" ? "optional" : "required",
+    });
+  }
+  return out;
+}
+
+/** Stable signature of an attendee list for cheap change detection. */
+function attendeeSignature(list: Array<{ email: string; type: string }>): string {
+  return list
+    .map((a) => `${a.email.toLowerCase()}:${a.type}`)
+    .sort()
+    .join("|");
 }
 
 /**
@@ -171,8 +216,33 @@ async function syncRoom(
       // Re-confirm an imported booking that reappeared in M365 after being cancelled.
       if (existing.status !== "confirmed") changes.status = "confirmed";
 
-      if (Object.keys(changes).length > 0) {
-        await db.update(bookingsTable).set(changes).where(eq(bookingsTable.id, existing.id));
+      // Keep the imported attendee list in step with the Outlook event so edits
+      // made in Outlook (added/removed guests) are reflected over time.
+      const desiredAttendees = eventAttendees(ev, [organizer?.email ?? "", room.mailboxAddress]);
+      const currentAttendees = await db
+        .select({ email: bookingAttendeesTable.email, type: bookingAttendeesTable.type })
+        .from(bookingAttendeesTable)
+        .where(eq(bookingAttendeesTable.bookingId, existing.id));
+      const attendeesChanged =
+        attendeeSignature(currentAttendees) !== attendeeSignature(desiredAttendees);
+
+      if (Object.keys(changes).length > 0 || attendeesChanged) {
+        if (Object.keys(changes).length > 0) {
+          await db.update(bookingsTable).set(changes).where(eq(bookingsTable.id, existing.id));
+        }
+        if (attendeesChanged) {
+          await db.delete(bookingAttendeesTable).where(eq(bookingAttendeesTable.bookingId, existing.id));
+          if (desiredAttendees.length > 0) {
+            await db.insert(bookingAttendeesTable).values(
+              desiredAttendees.map((a) => ({
+                bookingId: existing.id,
+                email: a.email,
+                displayName: a.displayName,
+                type: a.type,
+              })),
+            );
+          }
+        }
         result.updated += 1;
       }
       continue;
@@ -187,7 +257,7 @@ async function syncRoom(
 
     const organizer = eventOrganizer(ev);
     const title = (ev.subject ?? "").trim() || "(No title)";
-    await db.insert(bookingsTable).values({
+    const [inserted] = await db.insert(bookingsTable).values({
       roomId: room.id,
       bookedByName: organizer?.name ?? "Microsoft 365",
       bookedByEmail: organizer?.email ?? room.mailboxAddress,
@@ -195,11 +265,27 @@ async function syncRoom(
       title,
       startAt: start,
       endAt: end,
+      // Outlook events carry no app-managed room setup or equipment request, so
+      // leave these clearly blank instead of inheriting the misleading defaults
+      // ("boardroom" / a phantom equipment list) that app bookings get.
+      setupConfig: "",
       status: "confirmed",
       source: "m365",
       m365EventId: ev.id,
       recurringGroupId: ev.seriesMasterId ?? null,
-    });
+    }).returning({ id: bookingsTable.id });
+
+    const attendees = eventAttendees(ev, [organizer?.email ?? "", room.mailboxAddress]);
+    if (attendees.length > 0) {
+      await db.insert(bookingAttendeesTable).values(
+        attendees.map((a) => ({
+          bookingId: inserted.id,
+          email: a.email,
+          displayName: a.displayName,
+          type: a.type,
+        })),
+      );
+    }
     result.added += 1;
   }
 

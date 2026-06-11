@@ -14,3 +14,9 @@ App-created bookings start with `m365EventId=null` and get it populated later by
 **Why:** Without the time-key fallback, an app booking that hasn't synced its event id yet looks like a brand-new external event and gets imported twice.
 
 **How to apply:** Only ever create/update/cancel rows with `source='m365'`; never mutate `source='app'`. The deletion-mirror pass (cancel imported rows whose event vanished from the window) must skip rows already reconciled in the event loop, or it double-counts/cancels a row that was just cancelled. Track handled booking ids in a Set.
+
+# Imported rows: blank app-only fields, don't inherit defaults
+The bookings table defaults `setupConfig` to `"boardroom"` (and equipment to a list); these are app-booking concepts Outlook events know nothing about. The importer must insert `source='m365'` rows with `setupConfig=""` (clearly blank) and leave `equipment` null, so the admin view shows "No setup specified" rather than a misleading boardroom/equipment claim.
+
+# Importer owns booking_attendees for m365 rows
+Attendees come from the Graph event's `attendees` (add `attendees` to the calendarView `$select`). Skip `type==='resource'` (that's the room/equipment mailbox) and exclude the organizer + room mailbox (organizer is stored as bookedBy). The importer reconciles attendees on both insert and update (replace-on-change via a sorted `email:type` signature) so Outlook guest edits flow through over time.

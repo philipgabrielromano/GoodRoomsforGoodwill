@@ -516,7 +516,7 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
                           )}
                         </div>
                         <div className="text-xs font-normal text-muted-foreground capitalize">
-                          {(booking.setupConfig ?? "").replace(/-/g, " ")} • {booking.seatsNeeded} seats
+                          {booking.setupConfig ? booking.setupConfig.replace(/-/g, " ") : "No setup specified"} • {booking.seatsNeeded} seats
                         </div>
                         {(booking.beverageFoodTables ?? 0) > 0 && (
                           <div className="text-xs font-normal text-muted-foreground">

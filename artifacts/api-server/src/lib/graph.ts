@@ -198,11 +198,18 @@ export async function getRoomCalendarEvents(
   }
 }
 
+export interface GraphAttendee {
+  // "resource" marks the room mailbox (or other equipment resource) itself, not a person.
+  type?: "required" | "optional" | "resource";
+  emailAddress?: { name?: string; address?: string };
+}
+
 export interface GraphEventDetailed extends GraphEvent {
   isCancelled?: boolean;
   type?: "singleInstance" | "occurrence" | "exception" | "seriesMaster";
   seriesMasterId?: string | null;
   organizer?: { emailAddress?: { name?: string; address?: string } };
+  attendees?: GraphAttendee[];
 }
 
 interface GraphCalendarViewPage {
@@ -230,7 +237,7 @@ export async function listRoomCalendarEventsDetailed(
   const params = new URLSearchParams({
     startDateTime,
     endDateTime,
-    "$select": "id,subject,start,end,isCancelled,type,seriesMasterId,organizer",
+    "$select": "id,subject,start,end,isCancelled,type,seriesMasterId,organizer,attendees",
     "$top": "100",
   });
   let nextPath: string | null = `/users/${encodeURIComponent(mailboxAddress)}/calendarView?${params}`;
