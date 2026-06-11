@@ -34,6 +34,7 @@ import {
   useUpdateAdminRoom,
   useDeleteAdminRoom,
   useSyncRoomsFromM365,
+  useSyncBookingsFromM365,
   type SyncRoomsFromM365Result,
   useListSetupConfigs,
   useListAdminSetupConfigs,
@@ -283,6 +284,8 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
   const updateBooking = useUpdateBooking();
   const updateSeries = useUpdateBookingSeries();
   const adminSetupCatalog = useSetupOptionsCatalog();
+  const { data: m365Status } = useGetAdminM365Status();
+  const syncBookings = useSyncBookingsFromM365();
 
   const [cancelTarget, setCancelTarget] = useState<{ groupId: string; title: string; count: number } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminBooking | null>(null);
@@ -400,6 +403,30 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
     }
   };
 
+  const m365Configured = m365Status?.status !== "not_configured";
+
+  const handleSyncFromM365 = async () => {
+    try {
+      const result = await syncBookings.mutateAsync();
+      const parts: string[] = [];
+      if (result.added > 0) parts.push(`${result.added} imported`);
+      if (result.updated > 0) parts.push(`${result.updated} updated`);
+      if (result.cancelled > 0) parts.push(`${result.cancelled} cancelled`);
+      toast.success(
+        parts.length > 0 ? `Sync complete: ${parts.join(", ")}.` : "Already in sync — no changes from Outlook/M365.",
+        {
+          description: result.errors.length > 0
+            ? `${result.errors.length} room${result.errors.length !== 1 ? "s" : ""} could not be synced.`
+            : `${result.roomsProcessed} room${result.roomsProcessed !== 1 ? "s" : ""} checked.`,
+        },
+      );
+      invalidate();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to sync bookings from Microsoft 365";
+      toast.error(message, { duration: 10000 });
+    }
+  };
+
   const isSaving = updateBooking.isPending || updateSeries.isPending;
 
   const filtered = bookings?.filter(b => statusFilter === "all" || b.status === statusFilter) ?? [];
@@ -420,6 +447,22 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
             <CalendarDays className="h-3 w-3" /> {oneOffCount} one-off
           </Badge>
         </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleSyncFromM365}
+          disabled={!m365Configured || syncBookings.isPending}
+          className="gap-2"
+          title={
+            m365Configured
+              ? "Import bookings created directly in Outlook/Microsoft 365 (includes a 30-day backfill)"
+              : "Microsoft 365 credentials are not set"
+          }
+        >
+          {syncBookings.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          Sync from Outlook
+        </Button>
         <div className="ml-auto flex items-center gap-2">
           <span className="text-sm text-muted-foreground">Filter:</span>
           {(["confirmed", "cancelled", "all"] as const).map(f => (
@@ -464,7 +507,14 @@ function BookingsManager({ focusBookingId, onFocusHandled }: { focusBookingId: n
                   {filtered.map((booking) => (
                     <tr key={booking.id} className="border-b last:border-0 hover:bg-muted/30">
                       <td className="px-4 py-3 font-medium max-w-[220px]">
-                        <div className="truncate">{booking.title}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate">{booking.title}</span>
+                          {booking.source === "m365" && (
+                            <Badge variant="outline" className="shrink-0 gap-1 text-[10px] px-1.5 py-0 font-normal text-muted-foreground" title="Imported from Outlook/Microsoft 365">
+                              <Download className="h-2.5 w-2.5" /> Outlook
+                            </Badge>
+                          )}
+                        </div>
                         <div className="text-xs font-normal text-muted-foreground capitalize">
                           {(booking.setupConfig ?? "").replace(/-/g, " ")} • {booking.seatsNeeded} seats
                         </div>

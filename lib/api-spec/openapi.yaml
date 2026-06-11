@@ -500,6 +500,23 @@ paths:
                 items:
                   $ref: "#/components/schemas/AdminBooking"
 
+  /admin/bookings/sync-from-m365:
+    post:
+      operationId: syncBookingsFromM365
+      tags: [admin]
+      summary: Import bookings created directly in Outlook/Microsoft 365 (with 30-day past backfill)
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Sync summary
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingSyncResult"
+        "503":
+          description: Microsoft 365 not configured
+
   /admin/bookings/series/{groupId}:
     delete:
       operationId: cancelAdminSeries
@@ -1916,6 +1933,10 @@ components:
         recurringGroupId:
           type: ["string", "null"]
           description: Non-null when this booking belongs to a recurring series or multi-room event group.
+        source:
+          type: string
+          enum: [app, m365]
+          description: Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365.
         attendees:
           type: array
           items:
@@ -1990,12 +2011,39 @@ components:
         recurringGroupId:
           type: ["string", "null"]
           description: Non-null when this booking belongs to a recurring series
+        source:
+          type: string
+          enum: [app, m365]
+          description: Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365.
         seriesCount:
           type: integer
           description: Total number of confirmed bookings in the same series (only present when recurringGroupId is set)
         createdAt:
           type: string
           format: date-time
+
+    BookingSyncResult:
+      type: object
+      required: [added, updated, cancelled, roomsProcessed, errors]
+      properties:
+        added:
+          type: integer
+        updated:
+          type: integer
+        cancelled:
+          type: integer
+        roomsProcessed:
+          type: integer
+        errors:
+          type: array
+          items:
+            type: object
+            required: [room, error]
+            properties:
+              room:
+                type: string
+              error:
+                type: string
 
     AdminContact:
       type: object

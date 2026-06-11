@@ -33,6 +33,7 @@ import { requireAuth, requireAdmin, type AuthRequest } from "../middlewares/auth
 import { verifyRoomMailbox, isGraphConfigured, getToken, deleteRoomEvent, sendNotificationEmail } from "../lib/graph";
 import { logger } from "../lib/logger";
 import { syncRoomsFromM365, RoomSyncGraphError, RoomSyncNotConfiguredError } from "../lib/roomSync";
+import { syncBookingsFromM365, BookingSyncNotConfiguredError } from "../lib/bookingSync";
 import { objectStorageClient } from "../lib/objectStorage";
 import { randomUUID } from "crypto";
 
@@ -154,6 +155,25 @@ router.post("/admin/rooms/sync-from-m365", requireAuth, requireAdmin, async (req
     req.log.error({ err }, "Failed to apply M365 room sync");
     res.status(500).json({
       error: "Failed to apply sync changes. Some changes may have been applied — refresh to see current state.",
+    });
+  }
+});
+
+// POST /admin/bookings/sync-from-m365 — Import bookings created directly in
+// Outlook/M365 into the app (and mirror their deletions). Includes a 30-day
+// past backfill in addition to the forward window.
+router.post("/admin/bookings/sync-from-m365", requireAuth, requireAdmin, async (req, res): Promise<void> => {
+  try {
+    const result = await syncBookingsFromM365({ pastDays: 30 });
+    res.json(result);
+  } catch (err) {
+    if (err instanceof BookingSyncNotConfiguredError) {
+      res.status(503).json({ error: err.message });
+      return;
+    }
+    req.log.error({ err }, "Failed to sync bookings from Microsoft 365");
+    res.status(500).json({
+      error: "Failed to sync bookings from Microsoft 365. Some changes may have been applied — refresh to see current state.",
     });
   }
 });
@@ -754,6 +774,7 @@ router.get("/admin/bookings", requireAuth, requireAdmin, async (_req, res): Prom
       setupConfig: bookingsTable.setupConfig,
       notes: bookingsTable.notes,
       recurringGroupId: bookingsTable.recurringGroupId,
+      source: bookingsTable.source,
       createdAt: bookingsTable.createdAt,
     })
     .from(bookingsTable)
@@ -796,6 +817,7 @@ router.get("/admin/bookings", requireAuth, requireAdmin, async (_req, res): Prom
     setupConfig: b.setupConfig ?? undefined,
     notes: b.notes ?? null,
     recurringGroupId: b.recurringGroupId ?? null,
+    source: b.source,
     seriesCount: b.recurringGroupId ? seriesCountMap.get(b.recurringGroupId) : undefined,
     createdAt: b.createdAt.toISOString(),
   }));

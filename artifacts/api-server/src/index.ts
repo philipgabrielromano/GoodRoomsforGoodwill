@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { seedAdminContactsFromEnv } from "./lib/seedAdminContacts";
 import { startGraphRetryWorker, stopGraphRetryWorker } from "./lib/graphRetryWorker";
 import { startRoomSyncScheduler, stopRoomSyncScheduler } from "./lib/roomSyncScheduler";
+import { startBookingSyncScheduler, stopBookingSyncScheduler } from "./lib/bookingSyncScheduler";
 
 const rawPort = process.env["PORT"];
 
@@ -32,11 +33,13 @@ app.listen(port, (err) => {
 
   startGraphRetryWorker();
   startRoomSyncScheduler();
+  startBookingSyncScheduler();
 });
 
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.once(sig, () => {
     stopGraphRetryWorker();
     stopRoomSyncScheduler();
+    stopBookingSyncScheduler();
   });
 }

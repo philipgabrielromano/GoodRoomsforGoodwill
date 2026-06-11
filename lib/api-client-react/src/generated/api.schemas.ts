@@ -355,6 +355,17 @@ export const BookingStatus = {
   cancelled: 'cancelled',
 } as const;
 
+/**
+ * Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365.
+ */
+export type BookingSource = typeof BookingSource[keyof typeof BookingSource];
+
+
+export const BookingSource = {
+  app: 'app',
+  m365: 'm365',
+} as const;
+
 export interface BookingRefreshment {
   name: string;
   /** Unit price in US cents, snapshotted at booking time. */
@@ -386,6 +397,8 @@ export interface Booking {
      * @nullable
      */
   recurringGroupId?: string | null;
+  /** Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365. */
+  source?: BookingSource;
   attendees?: Attendee[];
   createdAt: string;
 }
@@ -407,6 +420,17 @@ export type AdminBookingStatus = typeof AdminBookingStatus[keyof typeof AdminBoo
 export const AdminBookingStatus = {
   confirmed: 'confirmed',
   cancelled: 'cancelled',
+} as const;
+
+/**
+ * Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365.
+ */
+export type AdminBookingSource = typeof AdminBookingSource[keyof typeof AdminBookingSource];
+
+
+export const AdminBookingSource = {
+  app: 'app',
+  m365: 'm365',
 } as const;
 
 export interface AdminBooking {
@@ -431,9 +455,24 @@ export interface AdminBooking {
      * @nullable
      */
   recurringGroupId?: string | null;
+  /** Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365. */
+  source?: AdminBookingSource;
   /** Total number of confirmed bookings in the same series (only present when recurringGroupId is set) */
   seriesCount?: number;
   createdAt: string;
+}
+
+export type BookingSyncResultErrorsItem = {
+  room: string;
+  error: string;
+};
+
+export interface BookingSyncResult {
+  added: number;
+  updated: number;
+  cancelled: number;
+  roomsProcessed: number;
+  errors: BookingSyncResultErrorsItem[];
 }
 
 export interface AdminContact {

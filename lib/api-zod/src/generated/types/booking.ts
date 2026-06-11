@@ -7,6 +7,7 @@
  */
 import type { Attendee } from './attendee';
 import type { BookingRefreshment } from './bookingRefreshment';
+import type { BookingSource } from './bookingSource';
 import type { BookingStatus } from './bookingStatus';
 
 export interface Booking {
@@ -33,6 +34,8 @@ export interface Booking {
      * @nullable
      */
   recurringGroupId?: string | null;
+  /** Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365. */
+  source?: BookingSource;
   attendees?: Attendee[];
   createdAt: Date;
 }

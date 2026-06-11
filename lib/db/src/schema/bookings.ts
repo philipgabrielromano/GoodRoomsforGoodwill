@@ -32,6 +32,7 @@ export const bookingsTable = pgTable("bookings", {
   refreshments: jsonb("refreshments").$type<BookingRefreshment[]>(),
   notes: text("notes"),
   status: text("status").notNull().default("confirmed"),
+  source: text("source").notNull().default("app"),
   m365EventId: text("m365_event_id"),
   recurringGroupId: text("recurring_group_id"),
   recurrenceRule: jsonb("recurrence_rule").$type<StoredRecurrenceRule>(),

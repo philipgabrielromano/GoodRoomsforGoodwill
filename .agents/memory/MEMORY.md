@@ -1,1 +1,2 @@
 - [Room access enforcement](room-access-enforcement.md) — per-room visibility/booking restrictions must be enforced on EVERY room read + booking write path, not just list/create.
+- [M365 calendar sync](m365-calendar-sync.md) — Graph calendarView is UTC-by-default (append Z, don't parse timeZone); importer dedups by eventId OR time key and only touches source='m365' rows.

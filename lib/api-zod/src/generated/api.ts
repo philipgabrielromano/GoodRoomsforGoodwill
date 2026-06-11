@@ -241,6 +241,7 @@ export const ListBookingsResponseItem = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "attendees": zod.array(zod.object({
   "email": zod.string(),
   "displayName": zod.string().nullish(),
@@ -318,6 +319,7 @@ export const ListUpcomingBookingsResponseItem = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "attendees": zod.array(zod.object({
   "email": zod.string(),
   "displayName": zod.string().nullish(),
@@ -357,6 +359,7 @@ export const ListDayBookingsResponseItem = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "attendees": zod.array(zod.object({
   "email": zod.string(),
   "displayName": zod.string().nullish(),
@@ -396,6 +399,7 @@ export const GetBookingResponse = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "attendees": zod.array(zod.object({
   "email": zod.string(),
   "displayName": zod.string().nullish(),
@@ -472,6 +476,7 @@ export const UpdateBookingResponse = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "attendees": zod.array(zod.object({
   "email": zod.string(),
   "displayName": zod.string().nullish(),
@@ -556,6 +561,7 @@ export const UpdateBookingSeriesResponse = zod.object({
   "bookedByEmail": zod.string().optional(),
   "m365EventId": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series or multi-room event group.'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "attendees": zod.array(zod.object({
   "email": zod.string(),
   "displayName": zod.string().nullish(),
@@ -611,10 +617,26 @@ export const ListAdminBookingsResponseItem = zod.object({
 })).optional(),
   "notes": zod.string().nullish(),
   "recurringGroupId": zod.string().nullish().describe('Non-null when this booking belongs to a recurring series'),
+  "source": zod.enum(['app', 'm365']).optional().describe('Where the booking originated — \"app\" for in-app bookings, \"m365\" for events imported from Outlook\/Microsoft 365.'),
   "seriesCount": zod.number().optional().describe('Total number of confirmed bookings in the same series (only present when recurringGroupId is set)'),
   "createdAt": zod.coerce.date()
 })
 export const ListAdminBookingsResponse = zod.array(ListAdminBookingsResponseItem)
+
+
+/**
+ * @summary Import bookings created directly in Outlook/Microsoft 365 (with 30-day past backfill)
+ */
+export const SyncBookingsFromM365Response = zod.object({
+  "added": zod.number(),
+  "updated": zod.number(),
+  "cancelled": zod.number(),
+  "roomsProcessed": zod.number(),
+  "errors": zod.array(zod.object({
+  "room": zod.string(),
+  "error": zod.string()
+}))
+})
 
 
 /**

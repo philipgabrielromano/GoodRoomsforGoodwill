@@ -29,6 +29,7 @@ import type {
   Booking,
   BookingAuditLog,
   BookingInput,
+  BookingSyncResult,
   BookingUpdate,
   Branding,
   BrandingUpdate,
@@ -1755,6 +1756,76 @@ export function useListAdminBookings<TData = Awaited<ReturnType<typeof listAdmin
 
 
 
+
+export const getSyncBookingsFromM365Url = () => {
+
+
+
+
+  return `/api/admin/bookings/sync-from-m365`
+}
+
+/**
+ * @summary Import bookings created directly in Outlook/Microsoft 365 (with 30-day past backfill)
+ */
+export const syncBookingsFromM365 = async ( options?: RequestInit): Promise<BookingSyncResult> => {
+
+  return customFetch<BookingSyncResult>(getSyncBookingsFromM365Url(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+export const getSyncBookingsFromM365MutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncBookingsFromM365>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof syncBookingsFromM365>>, TError,void, TContext> => {
+
+const mutationKey = ['syncBookingsFromM365'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof syncBookingsFromM365>>, void> = () => {
+
+
+          return  syncBookingsFromM365(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SyncBookingsFromM365MutationResult = NonNullable<Awaited<ReturnType<typeof syncBookingsFromM365>>>
+
+    export type SyncBookingsFromM365MutationError = ErrorType<void>
+
+    /**
+ * @summary Import bookings created directly in Outlook/Microsoft 365 (with 30-day past backfill)
+ */
+export const useSyncBookingsFromM365 = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof syncBookingsFromM365>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof syncBookingsFromM365>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSyncBookingsFromM365MutationOptions(options));
+    }
 
 export const getCancelAdminSeriesUrl = (groupId: string,) => {
 

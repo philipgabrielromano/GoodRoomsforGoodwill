@@ -198,6 +198,84 @@ export async function getRoomCalendarEvents(
   }
 }
 
+export interface GraphEventDetailed extends GraphEvent {
+  isCancelled?: boolean;
+  type?: "singleInstance" | "occurrence" | "exception" | "seriesMaster";
+  seriesMasterId?: string | null;
+  organizer?: { emailAddress?: { name?: string; address?: string } };
+}
+
+interface GraphCalendarViewPage {
+  value: GraphEventDetailed[];
+  "@odata.nextLink"?: string;
+}
+
+/**
+ * List calendar events for a room mailbox between start and end (UTC ISO
+ * strings), paginating through all results and selecting the extra fields the
+ * two-way booking importer needs (organizer, cancellation flag, recurrence
+ * grouping). Returns an empty array when Microsoft 365 is not configured.
+ */
+export async function listRoomCalendarEventsDetailed(
+  mailboxAddress: string,
+  startDateTime: string,
+  endDateTime: string,
+): Promise<GraphEventDetailed[]> {
+  if (!isConfigured()) {
+    logger.warn("M365 not configured — returning empty calendar (detailed)");
+    return [];
+  }
+
+  const all: GraphEventDetailed[] = [];
+  const params = new URLSearchParams({
+    startDateTime,
+    endDateTime,
+    "$select": "id,subject,start,end,isCancelled,type,seriesMasterId,organizer",
+    "$top": "100",
+  });
+  let nextPath: string | null = `/users/${encodeURIComponent(mailboxAddress)}/calendarView?${params}`;
+  const seenNextLinks = new Set<string>();
+  const MAX_PAGES = 200;
+
+  for (let page = 0; page < MAX_PAGES && nextPath; page++) {
+    let url: string;
+    if (nextPath.startsWith("http")) {
+      let parsed: URL;
+      try {
+        parsed = new URL(nextPath);
+      } catch {
+        throw new Error("Graph API returned an invalid nextLink URL");
+      }
+      if (parsed.protocol !== "https:" || parsed.host !== "graph.microsoft.com") {
+        throw new Error(`Refusing to follow Graph nextLink to untrusted host: ${parsed.host}`);
+      }
+      url = parsed.toString();
+    } else {
+      url = `https://graph.microsoft.com/v1.0${nextPath}`;
+    }
+
+    if (seenNextLinks.has(url)) break;
+    seenNextLinks.add(url);
+
+    const token = await getToken();
+    const response = await fetch(url, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    });
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`Graph API calendarView failed: ${response.status} ${text}`);
+    }
+    const body = (await response.json()) as GraphCalendarViewPage;
+    for (const ev of body.value ?? []) {
+      if (ev.id) all.push(ev);
+    }
+    nextPath = body["@odata.nextLink"] ?? null;
+  }
+
+  return all;
+}
+
 /**
  * Create a calendar event directly on the room's mailbox calendar.
  * Returns the created event ID, or null on failure.

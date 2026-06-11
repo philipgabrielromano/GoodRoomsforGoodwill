@@ -48,6 +48,7 @@ function formatBooking(
     bookedByEmail: b.bookedByEmail,
     m365EventId: b.m365EventId ?? null,
     recurringGroupId: b.recurringGroupId ?? null,
+    source: b.source,
     attendees,
     createdAt: b.createdAt.toISOString(),
   };

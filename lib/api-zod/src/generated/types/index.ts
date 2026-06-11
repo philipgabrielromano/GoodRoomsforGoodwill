@@ -7,6 +7,7 @@
  */
 
 export * from './adminBooking';
+export * from './adminBookingSource';
 export * from './adminBookingStatus';
 export * from './adminContact';
 export * from './adminContactInput';
@@ -27,7 +28,10 @@ export * from './bookingRecurrence';
 export * from './bookingRecurrenceType';
 export * from './bookingRefreshment';
 export * from './bookingRefreshmentInput';
+export * from './bookingSource';
 export * from './bookingStatus';
+export * from './bookingSyncResult';
+export * from './bookingSyncResultErrorsItem';
 export * from './bookingUpdate';
 export * from './bookingUpdateRecurrence';
 export * from './bookingUpdateRecurrenceType';

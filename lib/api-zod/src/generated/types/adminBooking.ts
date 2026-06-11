@@ -5,6 +5,7 @@
  * Conference Room Booking Platform API
  * OpenAPI spec version: 0.1.0
  */
+import type { AdminBookingSource } from './adminBookingSource';
 import type { AdminBookingStatus } from './adminBookingStatus';
 import type { BookingRefreshment } from './bookingRefreshment';
 
@@ -30,6 +31,8 @@ export interface AdminBooking {
      * @nullable
      */
   recurringGroupId?: string | null;
+  /** Where the booking originated — "app" for in-app bookings, "m365" for events imported from Outlook/Microsoft 365. */
+  source?: AdminBookingSource;
   /** Total number of confirmed bookings in the same series (only present when recurringGroupId is set) */
   seriesCount?: number;
   createdAt: Date;
