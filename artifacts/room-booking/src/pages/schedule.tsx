@@ -325,12 +325,16 @@ export default function Schedule() {
                         const top = ((b.startM - windowStartM) / 60) * HOUR_HEIGHT;
                         const height = Math.max(22, ((b.endM - b.startM) / 60) * HOUR_HEIGHT - 2);
                         const widthPct = 100 / b.laneCount;
+                        const attendeeCount = b.attendees?.length ?? 0;
+                        const hasEquipment = (b.equipment?.length ?? 0) > 0;
+                        const hasRefreshments = (b.refreshments?.length ?? 0) > 0;
+                        const hasFoodTables = (b.beverageFoodTables ?? 0) > 0;
                         return (
                           <button
                             key={b.id}
                             type="button"
                             onClick={() => setSelected(b)}
-                            className="absolute overflow-hidden rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-left transition-colors hover:bg-primary/20 focus:outline-none focus:ring-2 focus:ring-primary/50"
+                            className="absolute flex flex-col overflow-hidden rounded-md border border-primary/30 bg-primary/10 px-2 py-1 text-left transition-colors hover:bg-primary/20 focus:outline-none focus:ring-2 focus:ring-primary/50"
                             style={{
                               top,
                               height,
@@ -345,9 +349,39 @@ export default function Schedule() {
                             <div className="truncate text-[11px] text-primary/80">
                               {formatET(b.startAt, "h:mm a")}–{formatET(b.endAt, "h:mm a")}
                             </div>
-                            {height > 50 && b.bookedByName ? (
-                              <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                                {b.bookedByName}
+                            {height > 38 && b.bookedByName ? (
+                              <div className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                                <UserIcon className="h-2.5 w-2.5 shrink-0" />
+                                <span className="truncate">{b.bookedByName}</span>
+                              </div>
+                            ) : null}
+                            {height > 58 ? (
+                              <div className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                                <Users className="h-2.5 w-2.5 shrink-0" />
+                                <span className="truncate">
+                                  {b.seatsNeeded} seat{b.seatsNeeded !== 1 ? "s" : ""}
+                                  {b.setupConfig ? (
+                                    <span className="capitalize"> · {b.setupConfig.replace(/-/g, " ")}</span>
+                                  ) : null}
+                                </span>
+                              </div>
+                            ) : null}
+                            {height > 78 && (attendeeCount > 0 || hasEquipment || hasRefreshments || hasFoodTables) ? (
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
+                                {attendeeCount > 0 ? (
+                                  <span className="inline-flex items-center gap-0.5" title={`${attendeeCount} attendee${attendeeCount !== 1 ? "s" : ""}`}>
+                                    <Users className="h-2.5 w-2.5" />
+                                    {attendeeCount}
+                                  </span>
+                                ) : null}
+                                {hasEquipment ? <Projector className="h-2.5 w-2.5" /> : null}
+                                {hasRefreshments ? <Coffee className="h-2.5 w-2.5" /> : null}
+                                {hasFoodTables ? <Utensils className="h-2.5 w-2.5" /> : null}
+                              </div>
+                            ) : null}
+                            {height > 104 && b.notes ? (
+                              <div className="mt-0.5 truncate text-[10px] italic text-muted-foreground">
+                                {b.notes}
                               </div>
                             ) : null}
                           </button>
